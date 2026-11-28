@@ -205,6 +205,22 @@ def test_temporary_backoff_then_limit(world):
     assert session.query(MailAttempt).count() == 6
 
 
+
+def test_rate_per_minute_defers_excess(world):
+    session, pub, weekly, *_ = world
+    ob.mail_settings(session).rate_per_minute = 2
+    c = _campaign(session, pub, weekly)
+    ob.approve_and_enqueue(session, c, approver="p2", confirmed_count=3, sender_domain="example.test")
+    t = MockTransport()
+    now = utcnow()
+    counts = ob.process_due(session, t, RENDER, now=now)
+    assert counts[ACCEPTED] == 2 and counts["deferred_by_rate"] == 1 and len(t.sent) == 2
+    # same window: budget exhausted, nothing sent, remaining row still queued (not failed)
+    assert ob.process_due(session, t, RENDER, now=now + timedelta(seconds=30))[ACCEPTED] == 0
+    assert session.query(MailOutbox).filter_by(status="queued").count() == 1
+    ob.process_due(session, t, RENDER, now=now + timedelta(seconds=61))
+    assert len(t.sent) == 3 and c.status == "completed"
+
 def test_permanent_failure_and_manual_retry(world):
     session, pub, weekly, *_ = world
     c = _campaign(session, pub, weekly)

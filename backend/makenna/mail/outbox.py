@@ -9,7 +9,7 @@ from __future__ import annotations
 import uuid
 from datetime import datetime, timedelta
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from ..db.models import (MailAttempt, MailCampaign, MailOutbox, MailSettings, Publication, RecipientGroup, utcnow)
@@ -98,14 +98,30 @@ def _claim(session: Session, now: datetime, limit: int) -> list[MailOutbox]:
     return rows
 
 
+def rate_budget(session: Session, settings: MailSettings, now: datetime) -> int:
+    """Remaining sends allowed in the sliding 60s window (shared across workers via mail_attempts)."""
+    window_start = now - timedelta(seconds=60)
+    recent = session.scalar(select(func.count()).select_from(MailAttempt)
+                            .where(MailAttempt.started_at > window_start, MailAttempt.started_at <= now)) or 0
+    return max(0, (settings.rate_per_minute or 0) - recent)
+
+
+def _count_due(session: Session, now: datetime) -> int:
+    return session.scalar(select(func.count()).select_from(MailOutbox)
+                          .where(MailOutbox.status == "queued", MailOutbox.next_attempt_at <= now)) or 0
+
+
 def process_due(session: Session, transport: Transport, render, *, now: datetime | None = None, limit: int = 50,
                 unsubscribe_url_for=None) -> dict[str, int]:
     """One worker tick. `render(campaign) -> RenderedMail`. Returns outcome counts."""
     now = now or utcnow()
     settings = mail_settings(session)
-    counts = {ACCEPTED: 0, TEMPORARY: 0, PERMANENT: 0, UNKNOWN: 0, "suppressed": 0}
+    counts = {ACCEPTED: 0, TEMPORARY: 0, PERMANENT: 0, UNKNOWN: 0, "suppressed": 0, "deferred_by_rate": 0}
+    budget = rate_budget(session, settings, now)
+    due = _count_due(session, now)
+    counts["deferred_by_rate"] = max(0, min(due, limit) - budget)
     rendered_cache: dict[uuid.UUID, RenderedMail] = {}
-    for ob in _claim(session, now, limit):
+    for ob in _claim(session, now, min(limit, budget)) if budget > 0 else []:
         if is_suppressed(session, ob.recipient_email):  # unsubscribed after enqueue
             ob.status = "suppressed"
             counts["suppressed"] += 1

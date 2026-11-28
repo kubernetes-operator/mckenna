@@ -40,6 +40,10 @@
 - 머지 후 로컬 `main`을 `origin/main`과 fast-forward 동기화. feature 브랜치는 로컬·원격 모두 삭제(필요 시 `git branch feature/v0.3-branding-mail-history 4d03395`로 복구 가능).
 - 머지 후 `main`에서 테스트 재실행은 하지 않음(머지 커밋은 feature head와 트리 동일).
 
+### 후속 작업 (2026-11-29, 브랜치 `feature/v0.3-followups`)
+- 메일 worker 발송률 제한: `mail_attempts.started_at` 기준 60초 sliding window로 `rate_per_minute` 적용(여러 worker 공유). 초과분은 실패가 아닌 `queued` 유지, 결과에 `deferred_by_rate` 집계.
+- 테스트(실제 실행): `pytest -q` → **107 passed, 1 skipped** (신규 1건). 경고 1건은 기존 starlette TestClient deprecation(기능 무관).
+
 ### 미해결 / 다음
 1. OIDC verifier(Phase 1) 미구현 — 현재 API는 테스트용 verifier 주입으로만 검증. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF/rate limit 미적용.
 2. 화면 시각 비교(목업 대비 스크린샷 diff)와 브라우저 E2E 미실시. 수신자 개별 추가/해지 UI, 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
@@ -48,4 +52,4 @@
 5. 실제 MTA 연동: 발신 도메인, relay host, SPF/DKIM/DMARC, 승인된 테스트 수신자 미정 → 별도 승인 후 Phase 7에서 검증.
 6. 신규 환경변수 `MAIL_UNSUBSCRIBE_SECRET`(≥32 bytes), `MAKENNA_ALLOW_DESTRUCTIVE_DOWNGRADE`, `MAKENNA_TEST_PG_URL`은 `.env.example`에 아직 미반영(설정 파일은 담당자가 직접 갱신).
 7. 문서상 경로 `/ai/makenna` ↔ 실제 저장소 `/ai/mckenna` 철자 차이 — 결정 필요.
-8. 메일 worker의 발송률 제한(`rate_per_minute`) 적용 및 큐 모니터링 메트릭, bounce/DSN 수집은 미구현(상태·hook만 존재).
+8. 메일 큐 모니터링 메트릭, bounce/DSN 수집은 미구현(상태·hook만 존재). 발송률 제한은 아래 후속 작업에서 구현.
