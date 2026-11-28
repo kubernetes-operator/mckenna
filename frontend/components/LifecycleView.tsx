@@ -3,8 +3,21 @@ import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import {
   dateKindLabel, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
-  type LifeFilter, type LifeResponse, type LifeRow, type LifeStatus,
+  type LifeFilter, type LifeResponse, type LifeRow, type LifeStatus, type LifeSummary,
 } from "@/lib/lifecycle";
+
+// Mockup Lifecycle page: metric("추적 제품"), metric("지원 중"), metric("확인 필요") in a .grid.g3 row.
+// Values are real counts over the default 5-year window (mockup showed DEMO numbers with "예시").
+export function LifecycleSummary({ s }: { s: LifeSummary | undefined }) {
+  const v = (n: number | undefined) => (n === undefined ? "—" : String(n));
+  return (
+    <div className="grid g3" style={{ marginBottom: 18 }}>
+      <div className="card"><div className="muted">추적 제품</div><div className="metric">{v(s?.tracked_products)}</div><div className="muted">최근 5년 범위</div></div>
+      <div className="card"><div className="muted">지원 중</div><div className="metric">{v(s?.supported)}</div><div className="muted">공식·계산 근거</div></div>
+      <div className="card"><div className="muted">확인 필요</div><div className="metric">{v(s?.needs_review)}</div><div className="muted">근거 미확인</div></div>
+    </div>
+  );
+}
 
 export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
   return (
@@ -61,6 +74,8 @@ export function LifecycleView() {
   const set = (patch: Partial<LifeFilter>) => setFilter((f) => ({ ...f, ...patch }));
 
   return (
+    <>
+    <LifecycleSummary s={data?.summary} />
     <div className="card">
       <div className="filters">
         <input placeholder="제품 검색" defaultValue={filter.q}
@@ -80,5 +95,6 @@ export function LifecycleView() {
       </p>
       {error ? <p className="muted">{error}</p> : <LifecycleTable rows={data?.items ?? []} />}
     </div>
+    </>
   );
 }

@@ -42,6 +42,8 @@ class Settings:
     session_secret_ref: str = "MAKENNA_SESSION_SECRET"  # env var NAME, value never stored here
     session_ttl_seconds: int = 8 * 3600
     cookie_secure: bool = True  # set MAKENNA_COOKIE_SECURE=false only for plain-http local dev
+    trusted_proxies: str = ""  # MAKENNA_TRUSTED_PROXIES: peers whose X-Forwarded-For is honoured (default none)
+    api_rate_per_minute: int = 600  # MAKENNA_API_RATE_PER_MINUTE per client IP; 0 disables
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -67,4 +69,6 @@ class Settings:
             users_file=os.environ.get("MAKENNA_USERS_FILE", "").strip(),
             session_ttl_seconds=_int("MAKENNA_SESSION_TTL_SECONDS", 8 * 3600),
             cookie_secure=_bool("MAKENNA_COOKIE_SECURE", True),
+            trusted_proxies=os.environ.get("MAKENNA_TRUSTED_PROXIES", "").strip(),
+            api_rate_per_minute=_int("MAKENNA_API_RATE_PER_MINUTE", 600),
         )

@@ -52,6 +52,14 @@ def derive_status(end_date: date | None, provenance: str, today: date) -> str:
     return "expired" if end_date <= today else "supported"
 
 
+def summarize(rows: list[dict]) -> dict:
+    """Counts for the mockup's 3 cards (추적 제품 / 지원 중 / 확인 필요), over unfiltered 'all' rows."""
+    return {"tracked_products": len({r["product_slug"] for r in rows}),
+            "supported": sum(1 for r in rows if r["status"] == "supported"),
+            "needs_review": sum(1 for r in rows if r["status"] == "unknown"),
+            "expired_in_window": sum(1 for r in rows if r["status"] == "expired")}
+
+
 @dataclass(frozen=True)
 class Observation:
     """One normalized lifecycle fact produced by a source adapter (from a stored snapshot)."""
