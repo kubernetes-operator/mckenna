@@ -4,7 +4,7 @@
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState, type FormEvent } from "react";
 import { PublicShell } from "@/components/Shell";
-import { api, errorText } from "@/lib/api";
+import { api, ApiError, errorText } from "@/lib/api";
 import { safeNext } from "@/lib/auth";
 
 function LoginForm() {
@@ -24,7 +24,7 @@ function LoginForm() {
       setPassword("");
       router.replace(next);
     } catch (err) {
-      setError(errorText(err));
+      setError(err instanceof ApiError && err.status === 401 ? "아이디 또는 비밀번호가 올바르지 않습니다." : errorText(err));
     } finally {
       setBusy(false);
     }
