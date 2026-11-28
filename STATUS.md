@@ -1,7 +1,32 @@
 # 개발 상태
-- 기획 및 v0.3 목업 패키징 완료.
-- Phase 1~7 미착수. 실제 수집, 인증, DB, API, 스케줄러, AI, 발행 및 운영 배포 미구현.
-- 출처 후보 실시간 검증 미실시. 목업 데이터는 예시.
-- 다음: Phase 1 구현 계획 작성 및 로컬 테스트.
 
-- v0.3 추가 요구사항: `docs/08-branding-mail-history.md` 필독. 기존 v0.2 승인 원본은 보존. 회사 정보 선택, 메일 발송 기본 OFF, EOS 과거 5년 backfill. 실제 MTA/도메인/수신자 미정.
+- 기획 및 v0.3 목업 패키징 완료.
+- Phase 1~7 본체(수집, 인증, API 서버, 스케줄러, AI, PDF, 운영 배포)는 아직 미구현. 출처 후보 실시간 검증 미실시. 목업 데이터는 예시.
+- v0.3 추가 요구사항: `docs/08-branding-mail-history.md` 기준. 기존 v0.2 승인 원본 보존. 실제 MTA/도메인/수신자 미정.
+
+## 2026-11-28 · v0.3 회사 정보 / 메일 / EOS 이력 — 1차 (브랜치 `feature/v0.3-branding-mail-history`)
+
+### 분석
+- 지시된 명세 경로 `/tmp/makenna-v03/makenna` 없음 → 저장소의 `makenna-development-kit-v0.3.zip`을 격리 경로에 풀어 비교: 저장소와 동일, `.gitignore`·`.env.example`만 누락되어 복원.
+- 기존 구현 코드는 없음(README 자리표시자뿐) → 삭제·재개발 대상 없음. v0.2→v0.3 목업 diff 및 영향도·Migration·테스트 계획: `docs/09-v03-impact-migration-test-plan.md`.
+
+### 구현 (backend/makenna, migrations)
+- `branding.py`: 회사명/로고 각각 선택, 둘 다 없으면 `header_context()=None`(v0.2 헤더 유지), 불변 revision + 발행 시 `publications.branding_revision_id` 고정, 로고 PNG/JPEG/WebP ≤2MB·실제 decode·픽셀 제한·PNG 재인코딩, SVG/HTML 거부.
+- `mail/`: Mock(기본)·SMTP relay(STARTTLS/Implicit TLS, 인증서 검증 강제, 평문 fallback 없음)·local sendmail(고정 argv, shell 미사용, stdin, timeout). 수신자/그룹(weekly/security/test)/CSV import/동의·해지/HMAC 해지 토큰/suppression. 캠페인 승인(요청자≠승인자, 대상 수 확인) → outbox(캠페인·수신자 unique, 발행·주소·모드 dedupe, 안정적 Message-ID) → worker(backoff + 최대 횟수, 영구 실패, `unknown` 자동 재전송 금지, 수동 재처리). 실제 transport는 `MAIL_ENABLED` + DB `enabled` + 비-mock + 승인 4중 조건.
+- `lifecycle/history.py`: 달력 5년 창(윤일 처리), 근거 없는 날짜 거부(official=https 근거 필수, calculated=계산 근거 필수, 그 외 Unknown), append-only revision, backfill run(idempotent, coverage/gaps, partial), 상태/기간/제품/단계 검색(종료일 내림차순), 동일 필터 CSV(수식 주입 방지).
+- Alembic `0001_core_baseline`(v0.3가 참조하는 최소 핵심 테이블), `0002_v03_branding_mail_lifecycle`(추가 전용, PostgreSQL lifecycle DELETE 금지 trigger, 플래그 없는 downgrade 거부).
+
+### 테스트 (실제 실행 결과)
+- `.venv/bin/pytest -q` → **82 passed, 1 skipped** (skip = PostgreSQL 전용 테스트, 환경변수 미설정 시).
+- `MAKENNA_TEST_PG_URL=... pytest -k postgres` (로컬 임시 컨테이너 postgres:17-alpine, 테스트 후 삭제) → **2 passed**: upgrade head, ORM 스키마 일치, lifecycle DELETE trigger 차단.
+- SMTP는 127.0.0.1의 aiosmtpd fixture + 테스트용 자체 CA로만 검증. **실제 외부 메일 발송 없음.** 공식 사이트 호출 없음. 테스트 lifecycle 데이터는 가상 FIXTURE 제품·example.test URL만 사용(실제 EOS 날짜 미생성).
+
+### 미해결 / 다음
+1. Admin/Public REST API(`/api/v1/admin/branding`, `/mail/*`, `/public/lifecycle`, 해지 endpoint) 및 RBAC/감사 로그 연결 — Phase 1 인증 골격 필요.
+2. 프런트엔드(Next.js) 회사 정보·메일 발송 화면, Lifecycle 상태/기간 필터 — v0.2 메뉴·스타일 유지, 신규 메뉴 2개만 추가.
+3. 발행 템플릿(HTML/PDF/메일)에 brand 블록 적용 및 A4 1장 검사(Chromium) — Phase 6.
+4. 실제 EOS 출처 adapter(공식 lifecycle 표/아카이브 문서) 및 fixture — 출처 URL·이용조건 확인 후 구현. 공식 확인 전 날짜 생성 금지.
+5. 실제 MTA 연동: 발신 도메인, relay host, SPF/DKIM/DMARC, 승인된 테스트 수신자 미정 → 별도 승인 후 Phase 7에서 검증.
+6. 신규 환경변수 `MAIL_UNSUBSCRIBE_SECRET`(≥32 bytes), `MAKENNA_ALLOW_DESTRUCTIVE_DOWNGRADE`, `MAKENNA_TEST_PG_URL`은 `.env.example`에 아직 미반영(설정 파일은 담당자가 직접 갱신).
+7. 문서상 경로 `/ai/makenna` ↔ 실제 저장소 `/ai/mckenna` 철자 차이 — 결정 필요.
+8. 메일 worker의 발송률 제한(`rate_per_minute`) 적용 및 큐 모니터링 메트릭, bounce/DSN 수집은 미구현(상태·hook만 존재).

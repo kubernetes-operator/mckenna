@@ -1,0 +1,13 @@
+# Pinned 2026-11-28 (versions resolved from PyPI on Python 3.14). Re-verify before Phase 1 lockfile.
+fastapi==0.165.0
+starlette==1.10.0
+pydantic==2.14.4
+SQLAlchemy==2.1.9
+alembic==1.20.1
+pillow==13.0.0
+python-multipart==0.0.34
+PyYAML==6.0.4
+httpx==0.29.0
+pytest==9.2.0
+aiosmtpd==1.4.6
+psycopg[binary]==3.3.9

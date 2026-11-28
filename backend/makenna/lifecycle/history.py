@@ -1,0 +1,281 @@
+"""EOS/Lifecycle history: 5-year window, append-only records, backfill runs, search, CSV.
+
+Rules (docs/04, docs/08):
+- No date without evidence. provenance=official requires an official evidence URL;
+  calculated requires calculation_basis; otherwise the date is None and status Unknown.
+- Missing historical documents are NOT interpreted as EOS.
+- Records are never overwritten or deleted: changes append a new row and mark the old one
+  superseded_by_id (withdrawals set withdrawn_at on a new row).
+- 5 years is the default *search* window, not a retention policy.
+"""
+from __future__ import annotations
+
+import csv
+import hashlib
+import io
+import json
+import uuid
+from dataclasses import dataclass, field
+from datetime import date, datetime
+from typing import Iterable, Protocol
+from urllib.parse import urlsplit
+
+from sqlalchemy import or_, select
+from sqlalchemy.orm import Session
+
+from ..db.models import LifecycleBackfillRun, LifecycleRecord, Product, utcnow
+
+PHASES = ("general", "security", "extended", "eol", "eos")
+STATUS_FILTERS = ("all", "active", "expired", "unknown")
+
+
+class LifecycleError(ValueError):
+    pass
+
+
+def years_before(d: date, years: int) -> date:
+    """Calendar subtraction; Feb 29 maps to Feb 28 in non-leap target years."""
+    try:
+        return d.replace(year=d.year - years)
+    except ValueError:  # Feb 29 -> non-leap year
+        return d.replace(year=d.year - years, day=28)
+
+
+def default_window(today: date, years: int = 5) -> tuple[date, date]:
+    """[today - years, today] inclusive. 2026-11-28 -> 2021-11-28 .. 2026-11-28."""
+    return years_before(today, years), today
+
+
+def derive_status(end_date: date | None, provenance: str, today: date) -> str:
+    if end_date is None or provenance == "unknown":
+        return "unknown"
+    return "expired" if end_date <= today else "supported"
+
+
+@dataclass(frozen=True)
+class Observation:
+    """One normalized lifecycle fact produced by a source adapter (from a stored snapshot)."""
+    product_slug: str
+    branch: str
+    phase: str
+    end_date: date | None
+    provenance: str  # official / calculated / unknown
+    date_kind: str  # actual / planned / observed / unknown
+    evidence_url: str | None = None
+    evidence_id: uuid.UUID | None = None
+    verified_at: datetime | None = None
+    precision: str = "day"
+    edition: str | None = None
+    distribution: str | None = None
+    support_conditions: str | None = None
+    calculation_basis: str | None = None
+    policy: str | None = None
+    withdrawn: bool = False
+
+    def validate(self) -> None:
+        if self.phase not in PHASES:
+            raise LifecycleError(f"unknown phase {self.phase!r}")
+        if self.provenance not in ("official", "calculated", "unknown"):
+            raise LifecycleError("invalid provenance")
+        if self.provenance == "unknown":
+            if self.end_date is not None:
+                raise LifecycleError("unknown provenance must not carry a date (no guessing)")
+        else:
+            if self.end_date is None:
+                raise LifecycleError(f"{self.provenance} record requires end_date")
+            if not self.evidence_url:
+                raise LifecycleError("dated record requires an evidence URL")
+            if self.provenance == "calculated" and not self.calculation_basis:
+                raise LifecycleError("calculated date requires calculation_basis")
+        if self.evidence_url:
+            parts = urlsplit(self.evidence_url)
+            if parts.scheme != "https" or not parts.hostname:
+                raise LifecycleError("evidence URL must be https")
+
+    def key(self) -> tuple:
+        return (self.product_slug, self.branch, self.phase, self.edition or "", self.distribution or "")
+
+    def content_hash(self) -> str:
+        payload = {k: (v.isoformat() if isinstance(v, (date, datetime)) else v) for k, v in self.__dict__.items()
+                   if k not in ("verified_at", "evidence_id")}
+        return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _current(session: Session, product_id: uuid.UUID, obs: Observation) -> LifecycleRecord | None:
+    q = select(LifecycleRecord).where(
+        LifecycleRecord.product_id == product_id, LifecycleRecord.branch == obs.branch,
+        LifecycleRecord.phase == obs.phase, LifecycleRecord.superseded_by_id.is_(None))
+    q = q.where(LifecycleRecord.edition.is_(None) if obs.edition is None else LifecycleRecord.edition == obs.edition)
+    q = q.where(LifecycleRecord.distribution.is_(None) if obs.distribution is None
+                else LifecycleRecord.distribution == obs.distribution)
+    return session.scalar(q)
+
+
+def record_observation(session: Session, obs: Observation, *, today: date,
+                       run: LifecycleBackfillRun | None = None) -> str:
+    """Append-only upsert. Returns 'added' | 'revised' | 'unchanged'."""
+    obs.validate()
+    product = session.scalar(select(Product).where(Product.slug == obs.product_slug))
+    if product is None:
+        raise LifecycleError(f"unknown product {obs.product_slug!r}")
+    h = obs.content_hash()
+    cur = _current(session, product.id, obs)
+    if cur is not None and cur.content_hash == h:
+        if obs.verified_at:
+            cur.verified_at = obs.verified_at  # re-verification timestamp only
+        return "unchanged"
+    new = LifecycleRecord(
+        id=uuid.uuid4(), product_id=product.id, branch=obs.branch, phase=obs.phase, end_date=obs.end_date,
+        precision=obs.precision, status=derive_status(obs.end_date, obs.provenance, today), policy=obs.policy,
+        evidence_id=obs.evidence_id, evidence_url=obs.evidence_url, verified_at=obs.verified_at or utcnow(),
+        date_kind=obs.date_kind if obs.end_date else "unknown", provenance=obs.provenance, edition=obs.edition,
+        distribution=obs.distribution, support_conditions=obs.support_conditions,
+        calculation_basis=obs.calculation_basis, content_hash=h,
+        withdrawn_at=utcnow() if obs.withdrawn else None, backfill_run_id=run.id if run else None)
+    session.add(new)
+    session.flush()
+    if cur is not None:
+        cur.superseded_by_id = new.id
+        session.flush()
+        return "revised"
+    return "added"
+
+
+class LifecycleAdapter(Protocol):
+    """Source adapter contract. Must read stored official snapshots; must not invent dates."""
+    name: str
+
+    def observations(self, product_slug: str, range_start: date, range_end: date) -> Iterable[Observation]: ...
+
+
+@dataclass
+class CoverageReport:
+    per_source: dict = field(default_factory=dict)
+    gaps: list = field(default_factory=list)
+
+
+def run_backfill(session: Session, *, adapters: list[LifecycleAdapter], products: list[str], today: date,
+                 mode: str, triggered_by: str, idempotency_key: str, years: int = 5,
+                 range_start: date | None = None, range_end: date | None = None) -> LifecycleBackfillRun:
+    """Initial/manual backfill or weekly incremental reconciliation. Re-running is safe.
+
+    Same idempotency key returns the existing run (no double execution).
+    """
+    existing = session.scalar(select(LifecycleBackfillRun).where(LifecycleBackfillRun.idempotency_key == idempotency_key))
+    if existing is not None:
+        return existing
+    dstart, dend = default_window(today, years)
+    rs, re_ = range_start or dstart, range_end or dend
+    if rs > re_:
+        raise LifecycleError("range_start must be <= range_end")
+    run = LifecycleBackfillRun(idempotency_key=idempotency_key, mode=mode, range_start=rs, range_end=re_,
+                               status="running", triggered_by=triggered_by, started_at=utcnow())
+    session.add(run)
+    session.flush()
+    cov = CoverageReport()
+    failures = 0
+    for slug in products:
+        for ad in adapters:
+            stat = {"added": 0, "revised": 0, "unchanged": 0, "rejected": 0, "error": None}
+            try:
+                for obs in ad.observations(slug, rs, re_):
+                    # facts older than the window are kept too: 5y is a search default, not a cut-off
+                    try:
+                        res = record_observation(session, obs, today=today, run=run)
+                    except LifecycleError as exc:
+                        stat["rejected"] += 1
+                        cov.gaps.append({"product": slug, "source": ad.name, "branch": obs.branch,
+                                         "phase": obs.phase, "reason": str(exc)})
+                        continue
+                    stat[res] += 1
+            except Exception as exc:  # adapter failure is recorded, run continues (partial)
+                failures += 1
+                stat["error"] = f"{type(exc).__name__}: {str(exc)[:200]}"
+                cov.gaps.append({"product": slug, "source": ad.name, "reason": "source failed"})
+            cov.per_source.setdefault(slug, {})[ad.name] = stat
+            run.records_added += stat["added"]
+            run.records_revised += stat["revised"]
+            run.records_unchanged += stat["unchanged"]
+    run.source_coverage, run.gaps = cov.per_source, cov.gaps
+    run.status = "succeeded" if failures == 0 else ("failed" if failures == len(products) * max(len(adapters), 1) else "partial")
+    run.finished_at = utcnow()
+    session.flush()
+    return run
+
+
+# ---------------------------------------------------------------- search + CSV
+@dataclass(frozen=True)
+class LifecycleQuery:
+    status: str = "all"  # all / active / expired / unknown
+    end_from: date | None = None
+    end_to: date | None = None
+    products: tuple[str, ...] = ()
+    phases: tuple[str, ...] = ()
+    q: str | None = None
+    include_history: bool = False  # superseded revisions (admin audit)
+
+
+def search(session: Session, query: LifecycleQuery, *, today: date, years: int = 5) -> list[dict]:
+    if query.status not in STATUS_FILTERS:
+        raise LifecycleError("invalid status filter")
+    start_default, _ = default_window(today, years)
+    stmt = select(LifecycleRecord, Product).join(Product, Product.id == LifecycleRecord.product_id)
+    if not query.include_history:
+        stmt = stmt.where(LifecycleRecord.superseded_by_id.is_(None), LifecycleRecord.withdrawn_at.is_(None))
+    if query.products:
+        stmt = stmt.where(Product.slug.in_(query.products))
+    if query.phases:
+        stmt = stmt.where(LifecycleRecord.phase.in_(query.phases))
+    if query.q:
+        like = f"%{query.q.lower()}%"
+        stmt = stmt.where(or_(Product.name.ilike(like), Product.slug.ilike(like), LifecycleRecord.branch.ilike(like)))
+    if query.status == "unknown":
+        stmt = stmt.where(LifecycleRecord.end_date.is_(None))
+    elif query.status == "expired":
+        lo = query.end_from or start_default
+        hi = min(query.end_to or today, today)
+        stmt = stmt.where(LifecycleRecord.end_date.is_not(None), LifecycleRecord.end_date >= lo,
+                          LifecycleRecord.end_date <= hi)
+    elif query.status == "active":
+        stmt = stmt.where(LifecycleRecord.end_date.is_not(None), LifecycleRecord.end_date > today)
+        if query.end_to:
+            stmt = stmt.where(LifecycleRecord.end_date <= query.end_to)
+    else:  # all = current/planned + unknown + expired within window (mockup: "전체 (최근 5년 종료 포함)")
+        lo = query.end_from or start_default
+        stmt = stmt.where(or_(LifecycleRecord.end_date.is_(None), LifecycleRecord.end_date >= lo))
+        if query.end_to:
+            stmt = stmt.where(or_(LifecycleRecord.end_date.is_(None), LifecycleRecord.end_date <= query.end_to))
+    rows = []
+    for rec, prod in session.execute(stmt):
+        rows.append({
+            "product": prod.name, "product_slug": prod.slug, "branch": rec.branch, "phase": rec.phase,
+            "edition": rec.edition, "distribution": rec.distribution,
+            "end_date": rec.end_date.isoformat() if rec.end_date else None,
+            "status": derive_status(rec.end_date, rec.provenance, today),
+            "date_kind": rec.date_kind, "provenance": rec.provenance, "precision": rec.precision,
+            "support_conditions": rec.support_conditions, "calculation_basis": rec.calculation_basis,
+            "source_url": rec.evidence_url, "verified_at": rec.verified_at.isoformat() if rec.verified_at else None,
+            "superseded": rec.superseded_by_id is not None,
+        })
+    # end date descending; Unknown (no date) last; stable tie-break
+    dated = sorted([r for r in rows if r["end_date"]], key=lambda r: (r["end_date"], r["product"], r["branch"]), reverse=True)
+    undated = sorted([r for r in rows if not r["end_date"]], key=lambda r: (r["product"], r["branch"], r["phase"]))
+    return dated + undated
+
+
+CSV_COLUMNS = ["product", "branch", "phase", "edition", "distribution", "end_date", "status", "date_kind",
+               "provenance", "support_conditions", "calculation_basis", "source_url", "verified_at"]
+
+
+def _csv_safe(v) -> str:
+    s = "" if v is None else str(v)
+    return "'" + s if s[:1] in ("=", "+", "-", "@", "\t", "\r") else s  # CSV/formula injection guard
+
+
+def to_csv(rows: list[dict]) -> str:
+    buf = io.StringIO()
+    w = csv.writer(buf, lineterminator="\n")
+    w.writerow(CSV_COLUMNS)
+    for r in rows:
+        w.writerow([_csv_safe(r.get(c)) for c in CSV_COLUMNS])
+    return "﻿" + buf.getvalue()
