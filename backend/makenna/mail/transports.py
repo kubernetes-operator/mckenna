@@ -161,5 +161,8 @@ def build_transport(settings_row, env_settings, *, campaign_approved: bool) -> T
         return SmtpRelayTransport(host=settings_row.host or "", port=settings_row.port, tls_mode=settings_row.tls_mode,
                                   username=user, password=pwd)
     if transport == "sendmail":
+        from .sendmail_check import is_allowed
+        if not is_allowed(settings_row.sendmail_path, env_settings.sendmail_path):
+            raise RealMailNotAllowed("sendmail path is not in the operator allowlist (SENDMAIL_PATH)")
         return SendmailTransport(path=settings_row.sendmail_path)
     raise RealMailNotAllowed(f"unknown transport {transport!r}")

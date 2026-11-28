@@ -208,3 +208,17 @@ def test_logo_preview_endpoint(env):
     r = c.get("/api/v1/admin/branding/logo", headers=H["t-editor"])
     assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content.startswith(b"\x89PNG")
     assert r.headers["content-security-policy"] == "default-src 'none'"
+
+
+def test_sendmail_path_allowlist_and_check(env, monkeypatch):
+    c, *_ = env
+    r = c.patch("/api/v1/admin/mail/settings", headers=H["t-admin"], json={"sendmail_path": "/bin/sh"})
+    assert r.status_code == 422 and "SENDMAIL_PATH" in r.json()["detail"]
+    assert c.patch("/api/v1/admin/mail/settings", headers=H["t-admin"],
+                   json={"sendmail_path": "/usr/sbin/sendmail"}).status_code == 200
+    assert c.get("/api/v1/admin/mail/sendmail/check", headers=H["t-editor"]).status_code == 403
+    r = c.get("/api/v1/admin/mail/sendmail/check", headers=H["t-admin"])
+    body = r.json()
+    assert r.status_code == 200 and body["path"] == "/usr/sbin/sendmail" and body["allowed"] is True
+    assert body["ready"] is (not body["problems"])
+    assert body["real_delivery_gates"]["env MAIL_ENABLED"] is False
