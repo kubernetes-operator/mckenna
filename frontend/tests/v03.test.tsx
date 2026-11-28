@@ -1,0 +1,84 @@
+import { readFileSync } from "node:fs";
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it } from "vitest";
+import { BrandBlock } from "@/components/BrandBlock";
+import { LifecycleTable } from "@/components/LifecycleView";
+import { lifecycleQuery, safeEvidenceUrl, statusOptions, type LifeRow } from "@/lib/lifecycle";
+import { summarizeCounts } from "@/lib/mail";
+import { adminHref, adminMenus, adminMenusV02, labels, publicMenus } from "@/lib/menus";
+
+const mock = (v: string) => readFileSync(new URL(`../../mockups/playce-tech-intelligence-${v}.html`, import.meta.url), "utf8");
+
+describe("v0.2 approved navigation is preserved", () => {
+  it("public menus match the mockup", () => {
+    expect(mock("v0.3")).toContain(`const publicMenus=${JSON.stringify(publicMenus).replace(/"/g, "'")}`);
+  });
+  it("admin menus = v0.2 order + Branding, Mail appended", () => {
+    expect(mock("v0.2")).toContain(`adminMenus=${JSON.stringify(adminMenusV02).replace(/"/g, "'")}`);
+    expect(adminMenus.slice(0, adminMenusV02.length)).toEqual([...adminMenusV02]);
+    expect(adminMenus.slice(adminMenusV02.length)).toEqual(["Branding", "Mail"]);
+    expect([labels.Branding, labels.Mail]).toEqual(["회사 정보", "메일 발송"]);
+    expect(adminHref("Report Studio")).toBe("/admin/report-studio");
+  });
+  it("global CSS is the mockup CSS verbatim", () => {
+    const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
+    const mockCss = /<style>([\s\S]*?)<\/style>/.exec(mock("v0.2"))![1].trim();
+    expect(css).toContain(mockCss);
+  });
+});
+
+describe("BrandBlock", () => {
+  it("renders nothing without company info (v0.2 header unchanged)", () => {
+    expect(renderToStaticMarkup(<BrandBlock branding={null} />)).toBe("");
+    expect(renderToStaticMarkup(<BrandBlock branding={{ company_name: null, logo_src: null }} />)).toBe("");
+  });
+  it("name only / logo only / both, escaped", () => {
+    const n = renderToStaticMarkup(<BrandBlock branding={{ company_name: "<b>ACME</b>", logo_src: null }} />);
+    expect(n).toContain("&lt;b&gt;ACME&lt;/b&gt;");
+    expect(n).not.toContain("<img");
+    const l = renderToStaticMarkup(<BrandBlock branding={{ company_name: null, logo_src: "/logo.png" }} />);
+    expect(l).toContain('alt="회사 로고"');
+    expect(l).not.toContain("<strong>");
+    expect(l).toContain("max-width:150px");
+  });
+});
+
+describe("Lifecycle", () => {
+  it("status options match mockup v0.3 labels", () => {
+    for (const [v, label] of statusOptions) expect(mock("v0.3")).toContain(`['${v}','${label}']`);
+  });
+  it("JSON and CSV use identical filters", () => {
+    const f = { status: "expired" as const, endFrom: "2021-11-28", endTo: "2026-11-28", products: ["k8s"], phases: ["eos"], q: " ubu " };
+    const j = new URL(lifecycleQuery(f), "http://x");
+    const c = new URL(lifecycleQuery(f, "csv"), "http://x");
+    c.searchParams.delete("format");
+    expect(c.searchParams.toString()).toBe(j.searchParams.toString());
+    expect(j.searchParams.get("q")).toBe("ubu");
+  });
+  it("drops malformed dates", () => {
+    expect(lifecycleQuery({ status: "all", endFrom: "2021-1-1" })).toBe("/api/v1/public/lifecycle?status=all");
+  });
+  it("only https evidence becomes a link", () => {
+    expect(safeEvidenceUrl("javascript:alert(1)")).toBeNull();
+    expect(safeEvidenceUrl("http://vendor.example.test")).toBeNull();
+    expect(safeEvidenceUrl("https://vendor.example.test/a")).toBe("https://vendor.example.test/a");
+  });
+  it("table shows Unknown without inventing a date and links evidence safely", () => {
+    const base: LifeRow = { product: "FIXTURE OS", product_slug: "fixture-os", branch: "1", phase: "general",
+      edition: null, distribution: null, end_date: null, status: "unknown", date_kind: "unknown", provenance: "unknown",
+      support_conditions: null, calculation_basis: null, source_url: null, verified_at: null };
+    const html = renderToStaticMarkup(<LifecycleTable rows={[base,
+      { ...base, branch: "2", end_date: "2023-03-31", status: "expired", date_kind: "actual", provenance: "official",
+        source_url: "https://vendor.example.test/lc", verified_at: "2026-11-28T01:02:03+00:00" }]} />);
+    expect(html).toContain("근거 미확인");
+    expect(html).toContain('rel="noopener noreferrer"');
+    expect(html).toContain('target="_blank"');
+    expect(html.match(/\d{4}-\d{2}-\d{2}/g)).toEqual(["2023-03-31", "2026-11-28"]);
+  });
+});
+
+describe("mail labels", () => {
+  it("summarizes outbox counts", () => {
+    expect(summarizeCounts({ accepted: 2, failed: 1 })).toBe("릴레이 수락 2 · 실패 1");
+  });
+});

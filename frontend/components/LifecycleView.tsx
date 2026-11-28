@@ -1,0 +1,84 @@
+"use client";
+import { useEffect, useState } from "react";
+import { api, errorText } from "@/lib/api";
+import {
+  dateKindLabel, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
+  type LifeFilter, type LifeResponse, type LifeRow, type LifeStatus,
+} from "@/lib/lifecycle";
+
+export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
+  return (
+    <div style={{ overflow: "auto" }}>
+      <table>
+        <thead>
+          <tr>
+            <th>제품</th><th>버전</th><th>지원 단계</th><th>지원 종료일</th><th>상태</th><th>근거 구분</th><th>공식 근거</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((r, i) => {
+            const href = safeEvidenceUrl(r.source_url);
+            return (
+              <tr key={`${r.product_slug}-${r.branch}-${r.phase}-${r.edition ?? ""}-${i}`}>
+                <td>{r.product}{r.edition ? ` · ${r.edition}` : ""}{r.distribution ? ` · ${r.distribution}` : ""}</td>
+                <td>{r.branch}</td>
+                <td>{phaseLabels[r.phase] ?? r.phase}{r.support_conditions ? <><br /><span className="muted">{r.support_conditions}</span></> : null}</td>
+                <td>{r.end_date ?? "—"}{r.end_date ? <span className="muted"> ({dateKindLabel[r.date_kind] ?? r.date_kind})</span> : null}</td>
+                <td><span className={`tag ${r.status === "expired" ? "urgent" : ""}`}>{rowStatusLabel[r.status] ?? r.status}</span></td>
+                <td>
+                  {provenanceLabel[r.provenance] ?? r.provenance}
+                  {r.provenance === "calculated" && r.calculation_basis ? <><br /><span className="muted">{r.calculation_basis}</span></> : null}
+                </td>
+                <td>
+                  {href ? (
+                    <a className="evidence" href={href} target="_blank" rel="noopener noreferrer">공식 원문</a>
+                  ) : <span className="muted">근거 미확인</span>}
+                  {r.verified_at ? <><br /><span className="muted">확인 {r.verified_at.slice(0, 16).replace("T", " ")} UTC</span></> : null}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {rows.length === 0 ? <p className="muted">조건에 맞는 항목이 없습니다.</p> : null}
+    </div>
+  );
+}
+
+export function LifecycleView() {
+  const [filter, setFilter] = useState<LifeFilter>({ status: "all" });
+  const [data, setData] = useState<LifeResponse | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    api<LifeResponse>(lifecycleQuery(filter))
+      .then((d) => alive && (setData(d), setError(null)))
+      .catch((e) => alive && setError(errorText(e)));
+    return () => { alive = false; };
+  }, [filter]);
+
+  const set = (patch: Partial<LifeFilter>) => setFilter((f) => ({ ...f, ...patch }));
+
+  return (
+    <div className="card">
+      <div className="filters">
+        <input placeholder="제품 검색" defaultValue={filter.q}
+               onChange={(e) => set({ q: e.target.value })} />
+        <select value={filter.status} onChange={(e) => set({ status: e.target.value as LifeStatus })}>
+          {statusOptions.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        <input type="date" aria-label="종료일 시작" style={{ maxWidth: 170 }} value={filter.endFrom ?? ""}
+               onChange={(e) => set({ endFrom: e.target.value || undefined })} />
+        <input type="date" aria-label="종료일 끝" style={{ maxWidth: 170 }} value={filter.endTo ?? ""}
+               onChange={(e) => set({ endTo: e.target.value || undefined })} />
+        <a href={lifecycleQuery(filter, "csv")}><button type="button">CSV 내보내기</button></a>
+      </div>
+      <p className="muted">
+        {data ? `기본 검색 범위 ${data.default_window[0]} ~ ${data.default_window[1]} (최근 5년 종료 이력) · ` : ""}
+        종료일 내림차순 · 공식 근거가 확인되지 않은 날짜는 미확인으로 표시합니다. 과거 5년 전체 확보를 보장하지 않습니다.
+      </p>
+      {error ? <p className="muted">{error}</p> : <LifecycleTable rows={data?.items ?? []} />}
+    </div>
+  );
+}

@@ -1,0 +1,361 @@
+"""SQLAlchemy models.
+
+0001 baseline = minimal Phase 1~3 core needed as FK targets for v0.3.
+0002 v0.3     = branding, mail, lifecycle history extensions (docs/08, docs/09).
+
+Portable types (Uuid, DateTime(timezone=True), JSON) so unit tests run on SQLite;
+production target is PostgreSQL.
+"""
+from __future__ import annotations
+
+import uuid
+from datetime import date, datetime, timezone
+
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    CheckConstraint,
+    Date,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    Uuid,
+)
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+def utcnow() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+def _pk() -> Mapped[uuid.UUID]:
+    return mapped_column(Uuid, primary_key=True, default=uuid.uuid4)
+
+
+# --------------------------------------------------------------------------- 0001 baseline
+class User(Base):
+    __tablename__ = "users"
+    id: Mapped[uuid.UUID] = _pk()
+    oidc_sub: Mapped[str] = mapped_column(String(255), unique=True)
+    role: Mapped[str] = mapped_column(String(16))  # viewer/editor/publisher/admin
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("role in ('viewer','editor','publisher','admin')", name="ck_users_role"),)
+
+
+class AuditLog(Base):
+    __tablename__ = "audit_logs"
+    id: Mapped[uuid.UUID] = _pk()
+    actor: Mapped[str] = mapped_column(String(255))
+    action: Mapped[str] = mapped_column(String(64))
+    target: Mapped[str] = mapped_column(String(255))
+    at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    meta: Mapped[dict] = mapped_column(JSON, default=dict)
+
+
+class Product(Base):
+    __tablename__ = "products"
+    id: Mapped[uuid.UUID] = _pk()
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(128))
+    category: Mapped[str] = mapped_column(String(32))
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+
+
+class Source(Base):
+    __tablename__ = "sources"
+    id: Mapped[uuid.UUID] = _pk()
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id"), nullable=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    url: Mapped[str] = mapped_column(Text)
+    adapter: Mapped[str] = mapped_column(String(64))
+    interval: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    trust: Mapped[str] = mapped_column(String(16), default="official")
+    last_success: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+
+class SourceSnapshot(Base):
+    __tablename__ = "source_snapshots"
+    id: Mapped[uuid.UUID] = _pk()
+    source_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("sources.id"))
+    final_url: Mapped[str] = mapped_column(Text)
+    retrieved_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    hash: Mapped[str] = mapped_column(String(64))
+    object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    parser_version: Mapped[str] = mapped_column(String(32))
+    http_status: Mapped[int | None] = mapped_column(Integer, nullable=True)
+
+
+class ProductVersion(Base):
+    __tablename__ = "product_versions"
+    id: Mapped[uuid.UUID] = _pk()
+    product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id"))
+    raw_version: Mapped[str] = mapped_column(String(64))
+    normalized_version: Mapped[str] = mapped_column(String(64))
+    branch: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    channel: Mapped[str] = mapped_column(String(16), default="stable")
+    release_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    evidence_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("source_snapshots.id"), nullable=True)
+    __table_args__ = (UniqueConstraint("product_id", "normalized_version", "channel", name="uq_product_versions"),)
+
+
+class LifecycleBackfillRun(Base):  # 0002
+    __tablename__ = "lifecycle_backfill_runs"
+    id: Mapped[uuid.UUID] = _pk()
+    job_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    idempotency_key: Mapped[str] = mapped_column(String(128), unique=True)
+    mode: Mapped[str] = mapped_column(String(16))  # initial/incremental/manual
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id"), nullable=True)
+    range_start: Mapped[date] = mapped_column(Date)
+    range_end: Mapped[date] = mapped_column(Date)
+    status: Mapped[str] = mapped_column(String(16), default="queued")
+    source_coverage: Mapped[dict] = mapped_column(JSON, default=dict)
+    gaps: Mapped[list] = mapped_column(JSON, default=list)
+    records_added: Mapped[int] = mapped_column(Integer, default=0)
+    records_revised: Mapped[int] = mapped_column(Integer, default=0)
+    records_unchanged: Mapped[int] = mapped_column(Integer, default=0)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    triggered_by: Mapped[str] = mapped_column(String(255))
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        CheckConstraint("mode in ('initial','incremental','manual')", name="ck_backfill_mode"),
+        CheckConstraint("status in ('queued','running','succeeded','partial','failed','canceled')", name="ck_backfill_status"),
+        CheckConstraint("range_start <= range_end", name="ck_backfill_range"),
+    )
+
+
+class LifecycleRecord(Base):
+    """Append-only. A change creates a new row and sets superseded_by_id on the old one.
+
+    Never deleted (long-term retention; 5y is only the default *search* window).
+    """
+    __tablename__ = "lifecycle_records"
+    id: Mapped[uuid.UUID] = _pk()
+    product_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("products.id"))
+    product_version_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("product_versions.id"), nullable=True)
+    branch: Mapped[str] = mapped_column(String(64))  # release line / version label
+    phase: Mapped[str] = mapped_column(String(24))
+    end_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    precision: Mapped[str] = mapped_column(String(8), default="day")  # day/month/year
+    status: Mapped[str] = mapped_column(String(16), default="unknown")
+    policy: Mapped[str | None] = mapped_column(Text, nullable=True)
+    evidence_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("source_snapshots.id"), nullable=True)
+    evidence_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    recorded_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    # ---- 0002 extensions
+    date_kind: Mapped[str] = mapped_column(String(10), default="unknown")  # actual/planned/observed/unknown
+    provenance: Mapped[str] = mapped_column(String(12), default="unknown")  # official/calculated/unknown
+    edition: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    distribution: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    support_conditions: Mapped[str | None] = mapped_column(Text, nullable=True)
+    calculation_basis: Mapped[str | None] = mapped_column(Text, nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64), default="")
+    superseded_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lifecycle_records.id"), nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    backfill_run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lifecycle_backfill_runs.id"), nullable=True)
+    __table_args__ = (
+        CheckConstraint(
+            "phase in ('general','security','extended','eol','eos')", name="ck_lifecycle_phase"),
+        CheckConstraint("date_kind in ('actual','planned','observed','unknown')", name="ck_lifecycle_date_kind"),
+        CheckConstraint("provenance in ('official','calculated','unknown')", name="ck_lifecycle_provenance"),
+        CheckConstraint("provenance <> 'unknown' OR end_date IS NULL", name="ck_lifecycle_unknown_no_date"),
+        CheckConstraint("provenance <> 'official' OR evidence_url IS NOT NULL", name="ck_lifecycle_official_evidence"),
+        CheckConstraint("provenance <> 'calculated' OR calculation_basis IS NOT NULL", name="ck_lifecycle_calc_basis"),
+    )
+
+
+class Report(Base):
+    __tablename__ = "reports"
+    id: Mapped[uuid.UUID] = _pk()
+    kind: Mapped[str] = mapped_column(String(16))  # weekly/security
+    issue_key: Mapped[str] = mapped_column(String(64), unique=True)
+
+
+class ReportRevision(Base):
+    __tablename__ = "report_revisions"
+    id: Mapped[uuid.UUID] = _pk()
+    report_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("reports.id"))
+    revision_no: Mapped[int] = mapped_column(Integer)
+    snapshot_manifest: Mapped[dict] = mapped_column(JSON, default=dict)
+    status: Mapped[str] = mapped_column(String(16), default="draft")
+    author: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    __table_args__ = (UniqueConstraint("report_id", "revision_no", name="uq_report_revisions"),)
+
+
+class BrandingRevision(Base):  # 0002 — immutable
+    __tablename__ = "branding_revisions"
+    id: Mapped[uuid.UUID] = _pk()
+    company_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    logo_object_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    logo_sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    logo_mime: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    logo_width: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    logo_height: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    created_by: Mapped[str] = mapped_column(String(255))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class BrandingSettings(Base):  # 0002 — singleton row id=1
+    __tablename__ = "branding_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    current_revision_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("branding_revisions.id"), nullable=True)
+    show_on_portal: Mapped[bool] = mapped_column(Boolean, default=False)
+    updated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (CheckConstraint("id = 1", name="ck_branding_singleton"),)
+
+
+class Publication(Base):
+    __tablename__ = "publications"
+    id: Mapped[uuid.UUID] = _pk()
+    report_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("reports.id"))
+    revision_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("report_revisions.id"))
+    slug: Mapped[str] = mapped_column(String(128), unique=True)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    html_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    pdf_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    md_key: Mapped[str | None] = mapped_column(Text, nullable=True)
+    supersedes_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("publications.id"), nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # 0002: NULL = no company info -> v0.2 header
+    branding_revision_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("branding_revisions.id"), nullable=True)
+
+
+# --------------------------------------------------------------------------- 0002 mail
+class MailSettings(Base):  # singleton id=1; password never stored, only secret_ref
+    __tablename__ = "mail_settings"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    enabled: Mapped[bool] = mapped_column(Boolean, default=False)
+    auto_send: Mapped[bool] = mapped_column(Boolean, default=False)
+    transport: Mapped[str] = mapped_column(String(16), default="mock")
+    host: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    port: Mapped[int] = mapped_column(Integer, default=587)
+    tls_mode: Mapped[str] = mapped_column(String(10), default="starttls")
+    sender_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    sender_address: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    reply_to: Mapped[str | None] = mapped_column(String(254), nullable=True)
+    secret_ref: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    sendmail_path: Mapped[str] = mapped_column(String(255), default="/usr/sbin/sendmail")
+    attach_pdf: Mapped[bool] = mapped_column(Boolean, default=False)
+    logo_mode: Mapped[str] = mapped_column(String(8), default="cid")
+    rate_per_minute: Mapped[int] = mapped_column(Integer, default=60)
+    max_attempts: Mapped[int] = mapped_column(Integer, default=5)
+    updated_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        CheckConstraint("id = 1", name="ck_mail_settings_singleton"),
+        CheckConstraint("transport in ('mock','smtp_relay','sendmail')", name="ck_mail_transport"),
+        CheckConstraint("tls_mode in ('starttls','implicit')", name="ck_mail_tls_mode"),
+        CheckConstraint("logo_mode in ('cid','url','none')", name="ck_mail_logo_mode"),
+    )
+
+
+class Recipient(Base):
+    __tablename__ = "recipients"
+    id: Mapped[uuid.UUID] = _pk()
+    email: Mapped[str] = mapped_column(String(254), unique=True)  # normalized
+    display_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
+    consent_status: Mapped[str] = mapped_column(String(14), default="pending")
+    consent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source: Mapped[str] = mapped_column(String(32), default="manual")  # manual/csv
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        CheckConstraint("consent_status in ('pending','subscribed','unsubscribed')", name="ck_recipient_consent"),
+    )
+
+
+class RecipientGroup(Base):
+    __tablename__ = "recipient_groups"
+    id: Mapped[uuid.UUID] = _pk()
+    slug: Mapped[str] = mapped_column(String(64), unique=True)
+    name: Mapped[str] = mapped_column(String(120))
+    kind: Mapped[str] = mapped_column(String(10))  # weekly/security/test
+    description: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (CheckConstraint("kind in ('weekly','security','test')", name="ck_group_kind"),)
+
+
+class RecipientGroupMembership(Base):
+    __tablename__ = "recipient_group_memberships"
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recipient_groups.id", ondelete="CASCADE"), primary_key=True)
+    recipient_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recipients.id", ondelete="CASCADE"), primary_key=True)
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MailSuppression(Base):
+    __tablename__ = "mail_suppressions"
+    id: Mapped[uuid.UUID] = _pk()
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    reason: Mapped[str] = mapped_column(String(16))  # unsubscribe/bounce/manual
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class MailCampaign(Base):
+    __tablename__ = "mail_campaigns"
+    id: Mapped[uuid.UUID] = _pk()
+    publication_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("publications.id"))
+    group_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("recipient_groups.id"))
+    mode: Mapped[str] = mapped_column(String(10))  # test/production
+    transport: Mapped[str] = mapped_column(String(16))
+    status: Mapped[str] = mapped_column(String(16), default="pending_approval")
+    idempotency_key: Mapped[str] = mapped_column(String(128), unique=True)
+    requested_by: Mapped[str] = mapped_column(String(255))
+    approved_by: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    expected_count: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        CheckConstraint("mode in ('test','production')", name="ck_campaign_mode"),
+        CheckConstraint(
+            "status in ('pending_approval','approved','queued','sending','completed','partial','canceled')",
+            name="ck_campaign_status"),
+    )
+
+
+class MailOutbox(Base):
+    __tablename__ = "mail_outbox"
+    id: Mapped[uuid.UUID] = _pk()
+    campaign_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mail_campaigns.id"))
+    recipient_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("recipients.id"), nullable=True)
+    recipient_email: Mapped[str] = mapped_column(String(254))
+    message_id: Mapped[str] = mapped_column(String(255), unique=True)
+    dedupe_key: Mapped[str] = mapped_column(String(64), unique=True)  # sha256(publication|email|mode)
+    status: Mapped[str] = mapped_column(String(12), default="queued")
+    attempts: Mapped[int] = mapped_column(Integer, default=0)
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    last_error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    accepted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (
+        UniqueConstraint("campaign_id", "recipient_email", name="uq_outbox_campaign_recipient"),
+        CheckConstraint(
+            "status in ('queued','sending','accepted','failed','unknown','suppressed','bounced')",
+            name="ck_outbox_status"),
+    )
+
+
+class MailAttempt(Base):
+    __tablename__ = "mail_attempts"
+    id: Mapped[uuid.UUID] = _pk()
+    outbox_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("mail_outbox.id"))
+    attempt_no: Mapped[int] = mapped_column(Integer)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    outcome: Mapped[str] = mapped_column(String(12))  # accepted/temporary/permanent/unknown
+    smtp_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    __table_args__ = (UniqueConstraint("outbox_id", "attempt_no", name="uq_attempt_no"),)
