@@ -207,3 +207,22 @@ def campaign_history(session: Session) -> list[dict]:
                     "approved_by": c.approved_by, "expected_count": c.expected_count, "by_status": statuses,
                     "created_at": c.created_at.isoformat(), "approved_at": c.approved_at.isoformat() if c.approved_at else None})
     return out
+
+
+def queue_metrics(session: Session, now: datetime | None = None) -> dict:
+    """Operational view of the outbox (docs/08: 발송률 제한 및 큐 모니터링). No addresses."""
+    now = now or utcnow()
+    by_status = dict(session.execute(select(MailOutbox.status, func.count()).group_by(MailOutbox.status)).all())
+    oldest = session.scalar(select(func.min(MailOutbox.created_at)).where(MailOutbox.status == "queued"))
+    if oldest is not None and oldest.tzinfo is None:  # SQLite returns naive UTC
+        from datetime import timezone
+        oldest = oldest.replace(tzinfo=timezone.utc)
+    hour_ago = now - timedelta(hours=1)
+    attempts = dict(session.execute(select(MailAttempt.outcome, func.count())
+                                    .where(MailAttempt.started_at > hour_ago).group_by(MailAttempt.outcome)).all())
+    settings = mail_settings(session)
+    return {"by_status": by_status, "due_now": _count_due(session, now),
+            "oldest_queued_seconds": int((now - oldest).total_seconds()) if oldest else None,
+            "attempts_last_hour": attempts, "rate_per_minute": settings.rate_per_minute,
+            "rate_budget_now": rate_budget(session, settings, now),
+            "needs_attention": by_status.get("failed", 0) + by_status.get("unknown", 0)}

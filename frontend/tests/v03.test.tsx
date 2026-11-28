@@ -105,3 +105,11 @@ describe("Lifecycle summary cards follow the mockup", () => {
     expect(renderToStaticMarkup(<LifecycleSummary s={undefined} />)).toContain('<div class="metric">—</div>');
   });
 });
+
+describe("mail helpers", () => {
+  it("formats queue age in Korean units", async () => {
+    const { formatAge, consentLabel } = await import("@/lib/mail");
+    expect([formatAge(5), formatAge(125), formatAge(7300), formatAge(200000)]).toEqual(["5초", "2분", "2시간", "2일"]);
+    expect(consentLabel.pending).toBe("동의 대기");
+  });
+});

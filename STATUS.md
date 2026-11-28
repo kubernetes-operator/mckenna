@@ -80,12 +80,17 @@
 - 버그 수정: Next.js 프록시 뒤에서는 모든 요청이 127.0.0.1로 보여 로그인 IP 제한이 전원 공용이었음 → 한 사람이 5번 틀리면 모두 로그인 불가. 실측 결과 Next.js 재작성 프록시는 `X-Forwarded-For`를 추가하지 않고 클라이언트 값을 그대로 넘김(위조 가능) → 기본은 이 헤더를 믿지 않고, 프록시 경유로 실제 IP를 모를 때는 IP 기준 제한을 건너뜀(아이디 기준 제한은 유지). 앞단 프록시가 헤더를 덮어쓰는 구성에서만 `MAKENNA_TRUSTED_PROXIES`로 신뢰.
 - 테스트(실제 실행): `pytest -q` **157 passed, 1 skipped**(신규 8건: 위조 헤더 무시, 프록시 경유 시 전원 잠금 없음, 아이디 제한 유지, 신뢰 프록시 구성 시 IP 제한 동작, 카드 집계가 필터와 무관), `tsc` 통과, `vitest` **23 passed**. 헤더 실측은 임시 echo 서버로 수행 후 정리.
 
+### 수신자 관리 화면 · 메일 대기열 현황 (2026-11-29, 브랜치 `feature/recipients-ui-metrics`)
+- API: `POST /api/v1/admin/mail/recipients/{id}/unsubscribe`(admin, 수신 거부 목록 등록 → 이미 대기 중인 발송도 차단, 감사 로그에 주소 미기록), `GET /api/v1/admin/mail/queue`(publisher+, 상태별 건수·지금 보낼 건수·가장 오래된 대기 시간·최근 1시간 시도 결과·분당 한도와 남은 수·확인 필요 건수, 주소 미포함).
+- 메일 발송 화면: 수신자 목록(전체/그룹별), 개별 추가(동의 대기로 등록), 그룹 제외, 수신 해지(확인 후), 발송 이력 위에 대기열 현황 한 줄.
+- 테스트(실제 실행): `pytest -q` **158 passed, 1 skipped**(신규 1건: 추가·해지·권한·대기열 집계·감사 로그 주소 미기록), `tsc` 통과, `vitest` **24 passed**, `next build` 성공. 로그인 후 실제 화면 클릭 검증은 미실시.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
-2. 화면 시각 비교는 스크립트로 실시(위 참조). 로그인 후 실제 데이터를 넣은 브라우저 E2E는 미실시. 수신자 개별 추가/해지 UI, 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
+2. 화면 시각 비교는 스크립트로 실시(위 참조). 로그인 후 실제 데이터를 넣은 브라우저 E2E는 미실시. 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
 3. ~~발행 템플릿 brand 블록 및 A4 1장 검사~~ → 렌더러·검사 구현 완료. 실제 리포트 본문·PDF 저장(S3)·발송 worker 연결은 Phase 5/6.
 4. 실제 EOS 출처 adapter(공식 lifecycle 표/아카이브 문서) 및 fixture — 출처 URL·이용조건 확인 후 구현. 공식 확인 전 날짜 생성 금지.
 5. 실제 MTA 연동: 발신 도메인, relay host, SPF/DKIM/DMARC, 승인된 테스트 수신자 미정 → 별도 승인 후 Phase 7에서 검증.
 6. 신규 환경변수 `MAIL_UNSUBSCRIBE_SECRET`(≥32 bytes), `MAKENNA_ALLOW_DESTRUCTIVE_DOWNGRADE`, `MAKENNA_TEST_PG_URL`은 `.env.example`에 아직 미반영(설정 파일은 담당자가 직접 갱신).
 7. ~~경로 철자 차이~~ → 2026-11-29 `/ai/mckenna`로 통일(해결).
-8. 메일 큐 모니터링 메트릭, bounce/DSN 수집은 미구현(상태·hook만 존재). 발송률 제한은 아래 후속 작업에서 구현.
+8. 메일 대기열 현황·발송률 제한은 구현 완료. bounce/DSN 수집은 미구현(상태·hook만 존재, 실제 MTA 결정 후).

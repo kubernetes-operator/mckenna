@@ -13,3 +13,14 @@ const ORDER = ["accepted", "queued", "sending", "failed", "unknown", "suppressed
 export function summarizeCounts(by: Record<string, number>): string {
   return ORDER.filter((k) => by[k]).map((k) => `${outboxStatusLabel[k]} ${by[k]}`).join(" · ");
 }
+
+export const consentLabel: Record<string, string> = {
+  pending: "동의 대기", subscribed: "구독", unsubscribed: "수신 해지",
+};
+
+export function formatAge(seconds: number): string {
+  if (seconds < 60) return `${seconds}초`;
+  if (seconds < 3600) return `${Math.floor(seconds / 60)}분`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}시간`;
+  return `${Math.floor(seconds / 86400)}일`;
+}

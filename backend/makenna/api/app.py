@@ -328,6 +328,19 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             audit(s, p, "mail.group.remove_member", f"group:{slug}", {"recipient": str(recipient_id)})
         return Response(status_code=204)
 
+    @app.post("/api/v1/admin/mail/recipients/{recipient_id}/unsubscribe")
+    def admin_unsubscribe(recipient_id: uuid.UUID, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        r = s.get(Recipient, recipient_id)
+        if r is None:
+            raise HTTPException(404, "not found")
+        rc.suppress(s, r.email, "unsubscribe")  # also blocks already-queued outbox rows
+        audit(s, p, "mail.recipient.unsubscribe", f"recipient:{r.id}")  # address not logged
+        return {"id": str(r.id), "consent": r.consent_status, "suppressed": True}
+
+    @app.get("/api/v1/admin/mail/queue")
+    def mail_queue(s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        return ob.queue_metrics(s)
+
     # ------------------------------------------------------------------ campaigns
     def campaign_view(s: Session, c: MailCampaign, detail: bool = False) -> dict:
         v = next(h for h in ob.campaign_history(s) if h["id"] == str(c.id))
