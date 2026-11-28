@@ -1,7 +1,8 @@
 "use client";
 // Header / public nav / admin sidebar with the mockup's markup and classes (v0.2 approved UX).
 import { usePathname, useRouter } from "next/navigation";
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
+import { api, ApiError } from "@/lib/api";
 import { adminHref, adminMenus, labels, publicHref, publicMenus } from "@/lib/menus";
 
 export function Heading({ title, sub }: { title: string; sub: string }) {
@@ -13,9 +14,15 @@ export function Heading({ title, sub }: { title: string; sub: string }) {
   );
 }
 
-function Header({ admin }: { admin: boolean }) {
+interface Me { subject: string; role: string }
+
+function Header({ admin, user }: { admin: boolean; user?: Me | null }) {
   const router = useRouter();
   const path = usePathname() ?? "/";
+  async function logout() {
+    try { await api("/api/v1/auth/logout", { method: "POST" }); } catch { /* cookie may already be gone */ }
+    router.replace("/login");
+  }
   return (
     <header>
       <div className="brand">
@@ -36,7 +43,15 @@ function Header({ admin }: { admin: boolean }) {
           })
         )}
       </nav>
-      <button onClick={() => router.push(admin ? "/" : "/admin/dashboard")}>{admin ? "공개 포털 보기" : "관리자"}</button>
+      <div className="row">
+        {admin && user ? (
+          <>
+            <span className="muted">{user.subject} · {user.role}</span>
+            <button onClick={logout}>로그아웃</button>
+          </>
+        ) : null}
+        <button onClick={() => router.push(admin ? "/" : "/admin/dashboard")}>{admin ? "공개 포털 보기" : "관리자"}</button>
+      </div>
     </header>
   );
 }
@@ -53,9 +68,15 @@ export function PublicShell({ children }: { children: ReactNode }) {
 export function AdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname() ?? "";
+  const [user, setUser] = useState<Me | null>(null);
+  useEffect(() => {
+    api<Me>("/api/v1/auth/me").then(setUser).catch((e) => {
+      if (e instanceof ApiError && e.status === 401) router.replace(`/login?next=${encodeURIComponent(path)}`);
+    });
+  }, [path, router]);
   return (
     <>
-      <Header admin />
+      <Header admin user={user} />
       <div className="admin">
         <aside className="sidebar">
           <div className="eyebrow" style={{ padding: 10 }}>MANAGEMENT</div>

@@ -38,6 +38,10 @@ class Settings:
     eos_history_years: int
     unsubscribe_secret_ref: str
     allow_real_mail: bool  # extra explicit opt-in for tests/ops; default False
+    users_file: str = ""  # MAKENNA_USERS_FILE: file-login accounts (operator-managed)
+    session_secret_ref: str = "MAKENNA_SESSION_SECRET"  # env var NAME, value never stored here
+    session_ttl_seconds: int = 8 * 3600
+    cookie_secure: bool = True  # set MAKENNA_COOKIE_SECURE=false only for plain-http local dev
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -60,4 +64,7 @@ class Settings:
             eos_history_years=_int("EOS_HISTORY_YEARS", 5),
             unsubscribe_secret_ref="MAIL_UNSUBSCRIBE_SECRET",
             allow_real_mail=_bool("MAKENNA_ALLOW_REAL_MAIL", False),
+            users_file=os.environ.get("MAKENNA_USERS_FILE", "").strip(),
+            session_ttl_seconds=_int("MAKENNA_SESSION_TTL_SECONDS", 8 * 3600),
+            cookie_secure=_bool("MAKENNA_COOKIE_SECURE", True),
         )
