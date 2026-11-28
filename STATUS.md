@@ -60,10 +60,17 @@
 - 연동 절차: `docs/11-sendmail-integration.md`. 현재 서버에는 `/usr/sbin/sendmail` 없음(확인).
 - 테스트(실제 실행): `pytest -q` **134 passed, 1 skipped**(신규 6건), `tsc` 통과, `vitest` **21 passed**, `next build` 성공. 실제 메일 발송 없음.
 
+### 발행 템플릿 회사 정보 적용 (2026-11-29, 브랜치 `feature/brand-templates`)
+- `backend/makenna/publishing.py`: 주간/긴급 HTML(목업 `.paper` 구조, PDF 원본)과 메일(HTML+text) 렌더러. 회사 정보는 현재 설정이 아니라 발행본에 고정된 리비전을 사용. 없으면 회사 블록 없이 v0.2 헤더 그대로. 메일 로고는 CID(저장된 로고 hash가 리비전 hash와 다르면 거부)·https URL·표시 안 함 중 선택. 공개 URL은 https만 링크.
+- 회사 블록 마크업을 목업 `brandBlock()`과 일치하도록 수정(`class="brand row"` → `class="row"`; `brand` 클래스는 상단 로고용 큰 글꼴이라 다르게 보였음).
+- 리포트 본문 생성은 아직 없음(Phase 5/6) → 렌더러는 본문을 인자로 받음. 캠페인 발송 worker와의 연결도 본문 모델 이후.
+- A4 한 장 검사: 로컬 Playwright 캐시의 headless Chromium으로 PDF 출력 후 페이지 수 확인(없으면 skip, `MAKENNA_CHROMIUM`으로 지정 가능). DEMO 분량 본문 + 회사 정보 없음/이름/로고/둘 다 4가지 모두 1쪽. 페이지 계산이 넘침을 실제로 잡는지 4배 본문으로 확인(2쪽 이상).
+- 테스트(실제 실행): `pytest -q` **149 passed, 1 skipped**(신규 15건).
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교(목업 대비 스크린샷 diff)와 브라우저 E2E 미실시. 수신자 개별 추가/해지 UI, 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
-3. 발행 템플릿(HTML/PDF/메일)에 brand 블록 적용 및 A4 1장 검사(Chromium) — Phase 6.
+3. ~~발행 템플릿 brand 블록 및 A4 1장 검사~~ → 렌더러·검사 구현 완료. 실제 리포트 본문·PDF 저장(S3)·발송 worker 연결은 Phase 5/6.
 4. 실제 EOS 출처 adapter(공식 lifecycle 표/아카이브 문서) 및 fixture — 출처 URL·이용조건 확인 후 구현. 공식 확인 전 날짜 생성 금지.
 5. 실제 MTA 연동: 발신 도메인, relay host, SPF/DKIM/DMARC, 승인된 테스트 수신자 미정 → 별도 승인 후 Phase 7에서 검증.
 6. 신규 환경변수 `MAIL_UNSUBSCRIBE_SECRET`(≥32 bytes), `MAKENNA_ALLOW_DESTRUCTIVE_DOWNGRADE`, `MAKENNA_TEST_PG_URL`은 `.env.example`에 아직 미반영(설정 파일은 담당자가 직접 갱신).

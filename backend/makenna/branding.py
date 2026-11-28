@@ -219,7 +219,7 @@ def render_brand_block_html(ctx: dict | None) -> str:
 
     if ctx is None:
         return ""
-    parts = ['<div class="brand row" style="justify-content:flex-start;margin:10px 0">']
+    parts = ['<div class="row" style="justify-content:flex-start;margin:10px 0">']
     if ctx.get("logo_src"):
         parts.append(f'<img src="{escape(ctx["logo_src"], quote=True)}" alt="회사 로고" '
                      f'style="max-width:{ctx["logo_max_w"]}px;max-height:{ctx["logo_max_h"]}px;object-fit:contain">')
