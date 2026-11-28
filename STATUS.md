@@ -34,6 +34,12 @@
 - 테스트(실제 실행): `npm run typecheck` 통과, `npx vitest run` **11 passed**, `next build` 성공, `pytest -q` **106 passed, 1 skipped**. 스모크: uvicorn(임시 SQLite FIXTURE) + `next start` 프록시로 공개 lifecycle JSON/CSV 200, 관리자 API 무인증 401, 신규/기존 메뉴 페이지 200, 미정의 메뉴 404, 보안 헤더 확인. 시각 비교(스크린샷)는 미실시.
 - 참고: `MAKENNA_API_ORIGIN`은 build 시점에 고정됨(최초 빌드에서 기본값 8000으로 고정되어 스모크 1회 실패 → 재빌드로 해결). jsdom 31은 Node 22.22.2+ 요구로 제외, 컴포넌트 테스트는 서버 렌더링으로 대체.
 
+### 반영 (2026-11-29 KST)
+- `feature/v0.3-branding-mail-history` push → PR #1(`main` 대상) 생성 → 사용자 지시로 머지. 방식: merge commit(개별 커밋 보존), 머지 커밋 `dbf9d3d`(GitHub 기록 2026-11-28T20:12:03Z UTC), head `4d03395`.
+- 머지 시점 GitHub 상태: 충돌 없음(CLEAN). 저장소에 CI가 없어 원격 자동 검사는 없음 — 테스트 결과는 위 로컬 실행 결과뿐.
+- 머지 후 로컬 `main`을 `origin/main`과 fast-forward 동기화. feature 브랜치는 로컬·원격 모두 삭제(필요 시 `git branch feature/v0.3-branding-mail-history 4d03395`로 복구 가능).
+- 머지 후 `main`에서 테스트 재실행은 하지 않음(머지 커밋은 feature head와 트리 동일).
+
 ### 미해결 / 다음
 1. OIDC verifier(Phase 1) 미구현 — 현재 API는 테스트용 verifier 주입으로만 검증. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF/rate limit 미적용.
 2. 화면 시각 비교(목업 대비 스크린샷 diff)와 브라우저 E2E 미실시. 수신자 개별 추가/해지 UI, 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
