@@ -28,6 +28,7 @@ from ..mail.message import MailValidationError, RenderedMail, build_message, nor
 from ..mail.transports import MockTransport, RealMailNotAllowed, build_transport
 from .. import auth_file as af
 from .auth import Principal, require, session_principal
+from .ratelimit import ClientIpResolver, RateLimitMiddleware, SlidingWindowLimiter
 
 MAX_UPLOAD = br.MAX_LOGO_BYTES + 1
 
@@ -114,6 +115,10 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     app.state.session_codec = (af.SessionCodec(_sess_secret, settings.session_ttl_seconds)
                                if len(_sess_secret) >= af.MIN_SECRET_BYTES else None)
     app.state.login_throttle = af.LoginThrottle()
+    client_ip = ClientIpResolver(settings.trusted_proxies)
+    app.state.client_ip = client_ip
+    app.add_middleware(RateLimitMiddleware, limiter=SlidingWindowLimiter(settings.api_rate_per_minute),
+                       resolver=client_ip)
     app.state.store = store or br.InMemoryObjectStore()
     app.state.lifecycle_adapters = lifecycle_adapters or []
     app.state.settings = settings
@@ -419,7 +424,9 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             return Response(lh.to_csv(rows), media_type="text/csv; charset=utf-8",
                             headers={"Content-Disposition": 'attachment; filename="lifecycle.csv"'})
         start, end = lh.default_window(_today(), settings.eos_history_years)
+        all_rows = lh.search(s, lh.LifecycleQuery(status="all"), today=_today(), years=settings.eos_history_years)
         return {"default_window": [start.isoformat(), end.isoformat()], "count": len(rows), "items": rows,
+                "summary": lh.summarize(all_rows),
                 "notice": "공식 근거가 확인되지 않은 날짜는 Unknown으로 표시합니다. 과거 5년 전체 확보를 보장하지 않습니다."}
 
     def _secret() -> bytes:
@@ -464,8 +471,9 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         if codec is None or store.path is None:
             raise HTTPException(503, "login not configured")
         username = body.username.strip().lower()
-        ip = request.client.host if request.client else "unknown"
-        keys = [f"u:{username}", f"ip:{ip}"]
+        ip, reliable = client_ip.resolve(request)
+        # IP key only when the client address is known (see ratelimit.py); username key always
+        keys = [f"u:{username}"] + ([f"ip:{ip}"] if reliable else [])
         throttle: af.LoginThrottle = app.state.login_throttle
         if throttle.blocked(keys):
             raise HTTPException(429, "too many failed attempts; try again later")

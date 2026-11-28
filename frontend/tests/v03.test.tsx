@@ -91,3 +91,17 @@ describe("Heading mirrors mockup heading()", () => {
     expect(mock("v0.3")).toContain("`<div class=\"eyebrow\">PLAYCE / ${a.toUpperCase()}</div><h1>${a}</h1><p class=\"muted\">${b}</p>`");
   });
 });
+
+describe("Lifecycle summary cards follow the mockup", () => {
+  it("renders 3 metric cards with mockup labels", async () => {
+    const { LifecycleSummary } = await import("@/components/LifecycleView");
+    const html = renderToStaticMarkup(<LifecycleSummary s={{ tracked_products: 3, supported: 2, needs_review: 1, expired_in_window: 4 }} />);
+    expect(html.startsWith('<div class="grid g3"')).toBe(true);
+    for (const l of ["추적 제품", "지원 중", "확인 필요"]) {
+      expect(html).toContain(l);
+      expect(mock("v0.3")).toContain(`metric('${l}'`);
+    }
+    expect(html).toContain('<div class="metric">3</div>');
+    expect(renderToStaticMarkup(<LifecycleSummary s={undefined} />)).toContain('<div class="metric">—</div>');
+  });
+});

@@ -43,9 +43,17 @@ export interface LifeRow {
   verified_at: string | null;
 }
 
+export interface LifeSummary {
+  tracked_products: number;
+  supported: number;
+  needs_review: number;
+  expired_in_window: number;
+}
+
 export interface LifeResponse {
   default_window: [string, string];
   count: number;
+  summary?: LifeSummary;
   items: LifeRow[];
   notice: string;
 }
