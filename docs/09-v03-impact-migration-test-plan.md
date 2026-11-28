@@ -8,7 +8,7 @@
 
 | 항목 | 상태 |
 |---|---|
-| 저장소 | `/ai/mckenna` (문서상 경로 `/ai/makenna`와 철자 다름 — 경로 변경은 하지 않음, 미해결 사항에 기록) |
+| 저장소 | `/ai/mckenna` (2026-11-29 사용자 결정으로 문서 경로를 `/ai/mckenna`로 통일) |
 | Git 이력 | `1668ed9 Initial Makenna specification v0.3` 단일 커밋 (main). 작업 브랜치 `feature/v0.3-branding-mail-history` |
 | 명세 위치 | 지시된 `/tmp/makenna-v03/makenna`는 존재하지 않음. 저장소의 `makenna-development-kit-v0.3.zip`을 격리 경로에 풀어 비교한 결과 저장소 내용과 동일하며 `.gitignore`, `.env.example` 2개 파일만 저장소에 누락 → 그대로 복원 |
 | 기존 구현 | Phase 1~7 미착수. backend/frontend/migrations/tests는 README 자리표시자뿐. **삭제·재개발 대상이 되는 기존 기능 코드는 없음** |

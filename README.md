@@ -1,7 +1,7 @@
 # Makenna — Playce Tech Intelligence
 
 검토용 v0.3 웹 목업을 기준으로 개발하는 기술 정보 수집·뉴스레터 발행 플랫폼.
-설치 목표 경로: `/ai/makenna`. 제품 표시명은 Playce Tech Intelligence로 유지한다.
+설치 목표 경로: `/ai/mckenna`. 제품 표시명은 Playce Tech Intelligence로 유지한다.
 
 ## 시작
 1. `mockups/playce-tech-intelligence-v0.3.html`을 브라우저에서 열어 승인 UI를 확인한다.
@@ -10,7 +10,7 @@
 4. `STATUS.md`에 구현·검증·미해결 사항을 기록한다.
 
 ```bash
-cd /ai/makenna
+cd /ai/mckenna
  git init
  codex # 또는 claude
 ```

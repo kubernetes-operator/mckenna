@@ -14,3 +14,9 @@
 - 결과 불명(`unknown`)은 자동 재전송하지 않고 관리자가 비전달을 확인한 뒤 재처리.
 - Lifecycle은 append-only + PostgreSQL DELETE 금지 trigger. 5년은 검색 기본 범위이며 보존 정책 아님.
 - 0002 이전에 근거 없이 날짜가 있던 lifecycle 행(현재 0건 예상)은 삭제하지 않고 `calculated` + `LEGACY-PRE-v0.3` 표식으로 검토 대상 처리.
+
+## 2026-11-29 사용자 결정
+- 프로젝트 경로는 `/ai/mckenna`로 통일한다(위 v0.2 승인 기록의 `/ai/makenna` 표기를 대체). Python 패키지명 `makenna`는 코드 식별자로 유지.
+- 관리자 인증은 OIDC 대신 파일 기반 로그인(file login)으로 한다. 사용자 파일과 비밀번호 해시는 운영자가 직접 생성하며, 에이전트는 계정·비밀번호 값을 만들거나 저장하지 않는다.
+- Sendmail은 아직 서버에 없음. 연동 가능한 상태(설정·사전 점검·문서)까지만 준비하고 실제 발송은 하지 않는다.
+- feature 브랜치 PR은 에이전트가 `main`에 자동 머지한다(merge commit). force push, 태그, release 브랜치는 기존대로 승인 필요.
