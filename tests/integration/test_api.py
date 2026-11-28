@@ -222,3 +222,31 @@ def test_sendmail_path_allowlist_and_check(env, monkeypatch):
     assert r.status_code == 200 and body["path"] == "/usr/sbin/sendmail" and body["allowed"] is True
     assert body["ready"] is (not body["problems"])
     assert body["real_delivery_gates"]["env MAIL_ENABLED"] is False
+
+
+def test_admin_add_unsubscribe_and_queue_metrics(env):
+    c, engine, pub_id = env
+    c.post("/api/v1/admin/mail/groups", headers=H["t-admin"], json={"slug": "qa", "name": "QA", "kind": "test"})
+    r = c.post("/api/v1/admin/mail/recipients", headers=H["t-admin"],
+               json={"email": "One@Example.test", "consent": "subscribed", "groups": ["qa"]})
+    rid = r.json()["id"]
+    assert r.status_code == 201 and r.json()["email"] == "one@example.test"
+    c.post("/api/v1/admin/mail/recipients", headers=H["t-admin"],
+           json={"email": "two@example.test", "consent": "subscribed", "groups": ["qa"]})
+    camp = c.post("/api/v1/admin/mail/campaigns", headers=H["t-pub-a"],
+                  json={"publication_id": pub_id, "group": "qa", "mode": "test", "idempotency_key": "camp-q-01"}).json()
+    c.post(f"/api/v1/admin/mail/campaigns/{camp['id']}/approve", headers=H["t-pub-b"], json={"confirmed_count": 2})
+    assert c.post(f"/api/v1/admin/mail/recipients/{rid}/unsubscribe", headers=H["t-editor"]).status_code == 403
+    u = c.post(f"/api/v1/admin/mail/recipients/{rid}/unsubscribe", headers=H["t-admin"]).json()
+    assert u == {"id": rid, "consent": "unsubscribed", "suppressed": True}
+    lst = {x["email"]: x for x in c.get("/api/v1/admin/mail/recipients", headers=H["t-admin"]).json()}
+    assert lst["one@example.test"]["suppressed"] and not lst["two@example.test"]["suppressed"]
+    assert c.get("/api/v1/admin/mail/queue", headers=H["t-editor"]).status_code == 403
+    q = c.get("/api/v1/admin/mail/queue", headers=H["t-pub-a"]).json()
+    assert q["by_status"] == {"queued": 2} and q["due_now"] == 2 and q["rate_budget_now"] == q["rate_per_minute"]
+    assert q["oldest_queued_seconds"] is not None and "example.test" not in str(q)
+    with Session(engine) as s:
+        a = s.scalar(select(AuditLog).where(AuditLog.action == "mail.recipient.unsubscribe"))
+        assert a is not None and "example.test" not in str(a.meta) + a.target
+    assert c.post(f"/api/v1/admin/mail/recipients/{'0' * 8}-0000-0000-0000-{'0' * 12}/unsubscribe",
+                  headers=H["t-admin"]).status_code == 404

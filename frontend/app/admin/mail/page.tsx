@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminShell, Heading } from "@/components/Shell";
 import { useToast } from "@/components/Toast";
 import { api, errorText } from "@/lib/api";
-import { campaignStatusLabel, outboxStatusLabel, summarizeCounts } from "@/lib/mail";
+import { campaignStatusLabel, consentLabel, formatAge, outboxStatusLabel, summarizeCounts } from "@/lib/mail";
 
 interface MailSettings {
   enabled: boolean; auto_send: boolean; transport: "mock" | "smtp_relay" | "sendmail"; host: string | null;
@@ -20,6 +20,11 @@ interface Campaign {
   requested_by: string; approved_by: string | null; expected_count: number; by_status: Record<string, number>;
   created_at: string;
 }
+interface RecipientRow { id: string; email: string; display_name: string | null; consent: string; suppressed: boolean }
+interface QueueMetrics {
+  by_status: Record<string, number>; due_now: number; oldest_queued_seconds: number | null;
+  rate_per_minute: number; rate_budget_now: number; needs_attention: number;
+}
 interface OutboxRow { id: string; email: string; status: string; attempts: number; last_error: string | null }
 
 export default function MailPage() {
@@ -29,6 +34,11 @@ export default function MailPage() {
   const [detail, setDetail] = useState<{ id: string; outbox: OutboxRow[] } | null>(null);
   const [testTo, setTestTo] = useState("");
   const [smCheck, setSmCheck] = useState<SendmailCheck | null>(null);
+  const [queue, setQueue] = useState<QueueMetrics | null>(null);
+  const [rcptGroup, setRcptGroup] = useState("");
+  const [rcpts, setRcpts] = useState<RecipientRow[]>([]);
+  const [newEmail, setNewEmail] = useState("");
+  const [newName, setNewName] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [toastNode, toast] = useToast();
 
@@ -37,6 +47,7 @@ export default function MailPage() {
       setS(await api<MailSettings>("/api/v1/admin/mail/settings"));
       setGroups(await api<Group[]>("/api/v1/admin/mail/groups"));
       setCamps(await api<Campaign[]>("/api/v1/admin/mail/campaigns"));
+      setQueue(await api<QueueMetrics>("/api/v1/admin/mail/queue"));
       setError(null);
     } catch (e) { setError(errorText(e)); }
   }, []);
@@ -46,6 +57,44 @@ export default function MailPage() {
     try {
       setS(await api<MailSettings>("/api/v1/admin/mail/settings", { method: "PATCH", body: JSON.stringify(patch) }));
       toast("설정 저장됨");
+    } catch (e) { toast(errorText(e)); }
+  }
+
+  const loadRecipients = useCallback(async (group: string) => {
+    try {
+      const q = group ? `?group=${encodeURIComponent(group)}` : "";
+      setRcpts(await api<RecipientRow[]>(`/api/v1/admin/mail/recipients${q}`));
+    } catch (e) { toast(errorText(e)); }
+  }, [toast]);
+  useEffect(() => { void loadRecipients(rcptGroup); }, [rcptGroup, loadRecipients]);
+
+  async function addRecipient(el: HTMLInputElement) {
+    if (!newEmail || !el.checkValidity()) { toast("올바른 메일 주소를 입력하세요"); return; }
+    try {
+      const r = await api<{ created: boolean }>("/api/v1/admin/mail/recipients", {
+        method: "POST",
+        body: JSON.stringify({ email: newEmail, display_name: newName || null, consent: "pending", groups: rcptGroup ? [rcptGroup] : [] }),
+      });
+      toast(r.created ? "수신자 추가 · 동의 대기 상태" : "이미 등록된 주소 · 그룹만 반영");
+      setNewEmail(""); setNewName("");
+      await loadRecipients(rcptGroup); await load();
+    } catch (e) { toast(errorText(e)); }
+  }
+
+  async function unsubscribe(r: RecipientRow) {
+    if (!window.confirm(`${r.email} 수신을 해지합니다. 대기 중인 발송도 중단됩니다. 계속할까요?`)) return;
+    try {
+      await api(`/api/v1/admin/mail/recipients/${r.id}/unsubscribe`, { method: "POST" });
+      toast("수신 해지 · 이후 발송 대상에서 제외");
+      await loadRecipients(rcptGroup); await load();
+    } catch (e) { toast(errorText(e)); }
+  }
+
+  async function removeFromGroup(r: RecipientRow) {
+    try {
+      await api(`/api/v1/admin/mail/groups/${encodeURIComponent(rcptGroup)}/members/${r.id}`, { method: "DELETE" });
+      toast("그룹에서 제외");
+      await loadRecipients(rcptGroup); await load();
     } catch (e) { toast(errorText(e)); }
   }
 
@@ -173,6 +222,13 @@ export default function MailPage() {
               </table>
             </div>
             <h2 style={{ marginTop: 24 }}>발송 이력</h2>
+            {queue ? (
+              <p className="muted">
+                대기열 {queue.due_now}건{queue.oldest_queued_seconds !== null ? ` · 가장 오래된 대기 ${formatAge(queue.oldest_queued_seconds)}` : ""}
+                {" · "}분당 한도 {queue.rate_per_minute} (남음 {queue.rate_budget_now})
+                {queue.needs_attention ? <> · <span className="tag urgent">확인 필요 {queue.needs_attention}</span></> : null}
+              </p>
+            ) : null}
             <div style={{ overflow: "auto" }}>
               <table>
                 <thead><tr><th>대상</th><th>상태</th><th></th></tr></thead>
@@ -193,6 +249,40 @@ export default function MailPage() {
           </div>
         </div>
       ) : null}
+      <div className="card section">
+        <div className="row"><h2>수신자</h2>
+          <select aria-label="수신 그룹 선택" style={{ maxWidth: 240 }} value={rcptGroup} onChange={(e) => setRcptGroup(e.target.value)}>
+            <option value="">전체 수신자</option>
+            {groups.map((g) => <option key={g.slug} value={g.slug}>{g.name}</option>)}
+          </select>
+        </div>
+        <div className="filters">
+          <input id="newEmail" type="email" placeholder="메일 주소" value={newEmail} maxLength={254} onChange={(e) => setNewEmail(e.target.value)} />
+          <input placeholder="이름 (선택)" value={newName} maxLength={120} onChange={(e) => setNewName(e.target.value)} />
+          <button onClick={() => addRecipient(document.getElementById("newEmail") as HTMLInputElement)}>
+            {rcptGroup ? "그룹에 추가" : "수신자 추가"}
+          </button>
+        </div>
+        <p className="muted">새 수신자는 동의 대기 상태로 등록되며, 구독 동의가 확인된 경우에만 발송 대상이 됩니다.</p>
+        <div style={{ overflow: "auto" }}>
+          <table>
+            <thead><tr><th>메일 주소</th><th>이름</th><th>동의</th><th></th></tr></thead>
+            <tbody>
+              {rcpts.map((r) => (
+                <tr key={r.id}>
+                  <td>{r.email}</td><td>{r.display_name ?? ""}</td>
+                  <td><span className={`tag ${r.suppressed ? "urgent" : ""}`}>{r.suppressed ? "수신 거부" : consentLabel[r.consent] ?? r.consent}</span></td>
+                  <td>
+                    {rcptGroup ? <button onClick={() => removeFromGroup(r)}>그룹 제외</button> : null}
+                    {!r.suppressed ? <button onClick={() => unsubscribe(r)}>수신 해지</button> : null}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+          {rcpts.length === 0 ? <p className="muted">등록된 수신자가 없습니다.</p> : null}
+        </div>
+      </div>
       {detail ? (
         <div className="card section">
           <div className="row"><h2>발송 상세</h2><button onClick={() => setDetail(null)}>닫기</button></div>
