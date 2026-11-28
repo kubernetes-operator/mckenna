@@ -1,0 +1,6 @@
+/* Minimal layout fixes on top of the verbatim mockup CSS (globals.css is never edited).
+   Each rule is recorded in docs/07-decisions.md. */
+
+/* Mockup `main{margin:auto}` inside the `.admin` grid also centers vertically, so short admin
+   pages (empty states, errors) float to the middle of the 85vh area. Keep horizontal centering. */
+.admin main { margin-top: 0; margin-bottom: 0; align-self: start; }

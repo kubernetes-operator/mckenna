@@ -5,9 +5,11 @@ import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError } from "@/lib/api";
 import { adminHref, adminMenus, labels, publicHref, publicMenus } from "@/lib/menus";
 
+// Mirrors mockup heading(): eyebrow `PLAYCE / TITLE`, h1, muted subtitle.
 export function Heading({ title, sub }: { title: string; sub: string }) {
   return (
     <>
+      <div className="eyebrow">PLAYCE / {title.toUpperCase()}</div>
       <h1>{title}</h1>
       <p className="muted">{sub}</p>
     </>
