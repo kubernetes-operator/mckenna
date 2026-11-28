@@ -197,3 +197,14 @@ def test_unsubscribe_get_confirms_post_applies(env):
     with Session(engine) as s:
         assert rc.is_suppressed(s, "x@example.test")
     assert c.post("/api/v1/public/unsubscribe", data={"token": tok + "x"}).status_code == 400
+
+
+def test_logo_preview_endpoint(env):
+    c, *_ = env
+    assert c.get("/api/v1/admin/branding/logo").status_code == 401
+    assert c.get("/api/v1/admin/branding/logo", headers=H["t-viewer"]).status_code == 403
+    assert c.get("/api/v1/admin/branding/logo", headers=H["t-editor"]).status_code == 404
+    c.post("/api/v1/admin/branding/logo", headers=H["t-admin"], files={"file": ("l.jpg", png(), "image/png")})
+    r = c.get("/api/v1/admin/branding/logo", headers=H["t-editor"])
+    assert r.status_code == 200 and r.headers["content-type"] == "image/png" and r.content.startswith(b"\x89PNG")
+    assert r.headers["content-security-policy"] == "default-src 'none'"

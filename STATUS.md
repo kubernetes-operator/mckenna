@@ -27,9 +27,16 @@
 - 공식 출처 adapter가 없으면 backfill은 `partial` + gap "no official source adapter configured" (성공으로 보고하지 않음).
 - 테스트: `pytest -q` → **105 passed, 1 skipped** (API 23건 포함). 외부 메일/외부 사이트 호출 없음.
 
+### 3차 (같은 날) — v0.3 화면 (frontend/)
+- Next.js 16.4.6 / React 19.3.1 / TypeScript 5.9.3 최소 앱. CSS는 v0.2 목업 원본 그대로(v0.2=v0.3 CSS 동일 확인), 메뉴는 v0.2 순서 유지 + 관리자 `회사 정보`·`메일 발송`만 추가.
+- 화면: `/lifecycle`(상태 4종 + 사용자 지정 종료일 범위, 동일 필터 CSV, https 공식 원문 링크만 링크화, 미확인 표시), `/admin/branding`(목업 branding() 구조 + 로고 삭제 + 미리보기), `/admin/mail`(목업 mailPage() 구조 + 수신 그룹/CSV, 발송 이력·상세·승인 확인·실패/불명 재처리 확인), `/admin/lifecycle`(backfill 실행 + gap 표시). 기존 v0.2 메뉴는 자리 화면으로 경로만 유지.
+- 백엔드: 로고 미리보기 `GET /api/v1/admin/branding/logo`(editor+, CSP `default-src 'none'`).
+- 테스트(실제 실행): `npm run typecheck` 통과, `npx vitest run` **11 passed**, `next build` 성공, `pytest -q` **106 passed, 1 skipped**. 스모크: uvicorn(임시 SQLite FIXTURE) + `next start` 프록시로 공개 lifecycle JSON/CSV 200, 관리자 API 무인증 401, 신규/기존 메뉴 페이지 200, 미정의 메뉴 404, 보안 헤더 확인. 시각 비교(스크린샷)는 미실시.
+- 참고: `MAKENNA_API_ORIGIN`은 build 시점에 고정됨(최초 빌드에서 기본값 8000으로 고정되어 스모크 1회 실패 → 재빌드로 해결). jsdom 31은 Node 22.22.2+ 요구로 제외, 컴포넌트 테스트는 서버 렌더링으로 대체.
+
 ### 미해결 / 다음
 1. OIDC verifier(Phase 1) 미구현 — 현재 API는 테스트용 verifier 주입으로만 검증. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF/rate limit 미적용.
-2. 프런트엔드(Next.js) 회사 정보·메일 발송 화면, Lifecycle 상태/기간 필터 — v0.2 메뉴·스타일 유지, 신규 메뉴 2개만 추가.
+2. 화면 시각 비교(목업 대비 스크린샷 diff)와 브라우저 E2E 미실시. 수신자 개별 추가/해지 UI, 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
 3. 발행 템플릿(HTML/PDF/메일)에 brand 블록 적용 및 A4 1장 검사(Chromium) — Phase 6.
 4. 실제 EOS 출처 adapter(공식 lifecycle 표/아카이브 문서) 및 fixture — 출처 URL·이용조건 확인 후 구현. 공식 확인 전 날짜 생성 금지.
 5. 실제 MTA 연동: 발신 도메인, relay host, SPF/DKIM/DMARC, 승인된 테스트 수신자 미정 → 별도 승인 후 Phase 7에서 검증.

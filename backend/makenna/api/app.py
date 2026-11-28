@@ -164,6 +164,15 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         audit(s, p, "branding.logo", "branding", {"bytes": len(data)})
         return branding_view(s)
 
+    @app.get("/api/v1/admin/branding/logo")
+    def get_logo(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        cur = br.current_revision(s)
+        if cur is None or not cur.logo_object_key:
+            raise HTTPException(404, "no logo")
+        return Response(app.state.store.get(cur.logo_object_key), media_type="image/png",
+                        headers={"Cache-Control": "private, max-age=300", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "default-src 'none'"})
+
     # ------------------------------------------------------------------ mail settings
     def mail_view(s: Session) -> dict:
         m = ob.mail_settings(s)
