@@ -46,8 +46,15 @@
 - 사용자 결정 반영: 경로 `/ai/mckenna` 통일(AGENTS.md·README·docs), 파일 기반 로그인, Sendmail 연동 준비, PR 자동 머지 → `docs/07-decisions.md`.
 - 로컬 개발 인프라 `deploy/docker-compose/compose.yaml`(PostgreSQL 17, Redis 8.2, 127.0.0.1 바인딩, 비밀번호는 사용자 환경에서 주입) + 기동 문서. 검증(실제 실행): 임시 프로젝트로 `compose config`·`up --wait` 두 서비스 healthy, `alembic upgrade head` 성공(exit 0), `redis-cli ping` PONG, 이후 임시 프로젝트 `down -v`로 정리.
 
+### 파일 로그인 (2026-11-29, 브랜치 `feature/file-login`)
+- `backend/makenna/auth_file.py`: 계정 파일(아이디:역할:scrypt 해시) 로더(변경 시 자동 재로드, 그룹/기타 쓰기 권한이면 거부), HMAC 서명 세션 쿠키, 세션 연동 CSRF 토큰, 로그인 실패 제한, 해시 생성·파일 점검 CLI.
+- API: `POST /api/v1/auth/login`, `POST /api/v1/auth/logout`, `GET /api/v1/auth/me`. 기존 RBAC는 세션 쿠키로 동작하고 변경 요청은 CSRF 헤더 필수. 실패 로그인 감사 로그가 401 롤백에 함께 지워지던 문제를 테스트로 발견해 별도 트랜잭션으로 수정.
+- 화면: `/login`(목업에 로그인 화면이 없어 기존 card/editor 클래스 재사용), 관리자 화면 진입 시 세션 확인 후 미로그인 시 로그인으로 이동(`next`는 `/admin` 경로만 허용), 헤더에 사용자·로그아웃.
+- 운영 가이드: `docs/10-file-login.md`.
+- 테스트(실제 실행): `pytest -q` **128 passed, 1 skipped**(로그인 21건 신규), `tsc` 통과, `vitest` **21 passed**, `next build` 성공. 스모크(임시 계정·임시 비밀값, Next 프록시 경유): 로그인 화면 200, 미로그인 401, 잘못된 비밀번호 401, 로그인 200, CSRF 없는 변경 403, CSRF 포함 200, 로그아웃 후 401, 로그에 비밀번호 노출 0건. 임시 파일·서버 정리 완료.
+
 ### 미해결 / 다음
-1. OIDC verifier(Phase 1) 미구현 — 현재 API는 테스트용 verifier 주입으로만 검증. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF/rate limit 미적용.
+1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교(목업 대비 스크린샷 diff)와 브라우저 E2E 미실시. 수신자 개별 추가/해지 UI, 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
 3. 발행 템플릿(HTML/PDF/메일)에 brand 블록 적용 및 A4 1장 검사(Chromium) — Phase 6.
 4. 실제 EOS 출처 adapter(공식 lifecycle 표/아카이브 문서) 및 fixture — 출처 URL·이용조건 확인 후 구현. 공식 확인 전 날짜 생성 금지.

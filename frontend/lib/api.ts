@@ -1,5 +1,15 @@
-// Same-origin calls to /api (rewritten to FastAPI). Auth is the Phase 1 OIDC session;
-// the frontend never holds secrets and never decides authorization.
+// Same-origin calls to /api (rewritten to FastAPI). Auth is the file-login session cookie
+// (HttpOnly); unsafe methods echo the CSRF cookie in X-CSRF-Token. The frontend never holds
+// secrets and never decides authorization.
+const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+
+export function readCookie(name: string, cookie: string = typeof document === "undefined" ? "" : document.cookie): string | null {
+  for (const part of cookie.split(";")) {
+    const [k, ...v] = part.trim().split("=");
+    if (k === name) return decodeURIComponent(v.join("="));
+  }
+  return null;
+}
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -9,6 +19,10 @@ export class ApiError extends Error {
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body && !(init.body instanceof FormData)) headers.set("Content-Type", "application/json");
+  if (!SAFE.has((init.method ?? "GET").toUpperCase())) {
+    const csrf = readCookie("makenna_csrf");
+    if (csrf) headers.set("X-CSRF-Token", csrf);
+  }
   const res = await fetch(path, { ...init, headers, credentials: "same-origin", cache: "no-store" });
   if (!res.ok) {
     let detail = res.statusText;
@@ -25,7 +39,9 @@ export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) {
-    if (e.status === 401) return "로그인이 필요합니다. (OIDC 연동 후 사용 가능)";
+    if (e.status === 401) return "로그인이 필요합니다.";
+    if (e.status === 429) return "로그인 실패가 많아 잠시 후 다시 시도해야 합니다.";
+    if (e.status === 503) return "서버 로그인 설정이 완료되지 않았습니다.";
     if (e.status === 403) return "권한이 없습니다.";
     return e.message;
   }

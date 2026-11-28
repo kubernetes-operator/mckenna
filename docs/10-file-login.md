@@ -1,0 +1,33 @@
+# 관리자 파일 로그인 운영 가이드
+
+2026-11-29 사용자 결정으로 관리자 인증은 OIDC 대신 파일 기반 로그인을 사용한다.
+계정 파일과 비밀번호는 운영자가 직접 만든다. 에이전트는 계정·비밀번호·비밀값을 만들거나 저장하지 않는다.
+
+## 1. 계정 파일 만들기
+```bash
+cd /ai/mckenna
+# 비밀번호는 터미널에서만 입력받으며 화면·로그에 남지 않는다 (12자 이상)
+PYTHONPATH=backend .venv/bin/python -m makenna.auth_file hash <아이디> admin >> /안전한/경로/users
+chmod 600 /안전한/경로/users
+PYTHONPATH=backend .venv/bin/python -m makenna.auth_file check /안전한/경로/users   # 아이디·역할만 출력
+```
+- 한 줄 형식: `아이디:역할:scrypt$...` (역할: `viewer` < `editor` < `publisher` < `admin`)
+- 아이디는 영문 소문자·숫자·`.` `_` `-`, 로그인 시 대소문자 구분 없음
+- 파일이 그룹/기타 사용자에게 쓰기 가능하면 전체 로그인을 거부한다(fail closed)
+- 파일 변경은 재시작 없이 즉시 반영된다. 계정 삭제·역할 변경·비밀번호 변경 시 기존 세션도 즉시 무효
+
+## 2. 환경 변수 (운영자가 직접 설정)
+| 변수 | 설명 |
+|---|---|
+| `MAKENNA_USERS_FILE` | 계정 파일 절대 경로 (미설정 시 로그인 503) |
+| `MAKENNA_SESSION_SECRET` | 세션 서명 비밀값, 32바이트 이상 (예: `openssl rand -hex 32` 결과를 Secret으로 주입) |
+| `MAKENNA_SESSION_TTL_SECONDS` | 세션 유효 시간, 기본 28800(8시간) |
+| `MAKENNA_COOKIE_SECURE` | 기본 `true`. HTTPS 없는 로컬 개발에서만 `false` |
+
+## 3. 보안 동작
+- 세션: HttpOnly · SameSite=Strict · Secure 쿠키, HMAC 서명, 만료 포함
+- CSRF: 변경 요청(POST/PATCH/DELETE)은 `X-CSRF-Token` 헤더 필수(세션에 묶인 토큰)
+- 비밀번호: scrypt(N=2^15, r=8, p=1) + 사용자별 salt, 존재하지 않는 아이디도 같은 계산을 수행해 응답 시간 차이 최소화
+- 로그인 실패: 아이디·IP별 15분 내 5회 실패 시 429. **API 프로세스 단위 메모리 카운터**이므로 여러 프로세스로 운영하면 Redis 기반으로 바꿔야 한다
+- 감사 로그: `auth.login`, `auth.login_failed`, `auth.logout` (비밀번호는 기록하지 않음)
+- 한계: 세션은 서버 저장소가 없는 서명 쿠키라 로그아웃 후에도 탈취된 쿠키는 만료 전까지 유효하다. 즉시 차단이 필요하면 해당 계정의 비밀번호를 바꾸거나 계정을 삭제한다

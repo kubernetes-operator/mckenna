@@ -25,7 +25,8 @@ from ..mail import outbox as ob
 from ..mail import recipients as rc
 from ..mail.message import MailValidationError, RenderedMail, build_message, normalize_email
 from ..mail.transports import MockTransport, RealMailNotAllowed, build_transport
-from .auth import Principal, require
+from .. import auth_file as af
+from .auth import Principal, require, session_principal
 
 MAX_UPLOAD = br.MAX_LOGO_BYTES + 1
 
@@ -53,6 +54,11 @@ class MailSettingsPatch(BaseModel):
     max_attempts: int | None = Field(default=None, ge=1, le=20)
     enabled: bool | None = None
     auto_send: bool | None = None
+
+
+class LoginIn(BaseModel):
+    username: str = Field(min_length=1, max_length=64)
+    password: str = Field(min_length=1, max_length=af.MAX_PASSWORD)
 
 
 class TestMail(BaseModel):
@@ -101,7 +107,12 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     settings = settings or Settings.from_env()
     engine = engine or create_engine(settings.database_url)
     app = FastAPI(title="Makenna API (v0.3 subset)", version="0.3.0")
-    app.state.token_verifier = None  # Phase 1 OIDC verifier must be injected; no bypass
+    app.state.token_verifier = None  # optional bearer verifier (tests); no bypass
+    app.state.user_store = af.UserStore(settings.users_file or None)
+    _sess_secret = os.environ.get(settings.session_secret_ref, "").encode()
+    app.state.session_codec = (af.SessionCodec(_sess_secret, settings.session_ttl_seconds)
+                               if len(_sess_secret) >= af.MIN_SECRET_BYTES else None)
+    app.state.login_throttle = af.LoginThrottle()
     app.state.store = store or br.InMemoryObjectStore()
     app.state.lifecycle_adapters = lifecycle_adapters or []
     app.state.settings = settings
@@ -426,6 +437,53 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             raise HTTPException(400, "invalid or expired link")
         rc.suppress(s, email, "unsubscribe")
         return {"unsubscribed": True}  # address not echoed
+
+    # ------------------------------------------------------------------ file login
+    def _set_cookies(resp: Response, session_value: str, csrf: str, max_age: int) -> None:
+        resp.set_cookie(af.SESSION_COOKIE, session_value, max_age=max_age, httponly=True, samesite="strict",
+                        secure=settings.cookie_secure, path="/")
+        resp.set_cookie(af.CSRF_COOKIE, csrf, max_age=max_age, httponly=False, samesite="strict",
+                        secure=settings.cookie_secure, path="/")
+
+    @app.post("/api/v1/auth/login")
+    def login(body: LoginIn, request: Request, response: Response, s: Session = Depends(db)):
+        codec: af.SessionCodec | None = app.state.session_codec
+        store: af.UserStore = app.state.user_store
+        if codec is None or store.path is None:
+            raise HTTPException(503, "login not configured")
+        username = body.username.strip().lower()
+        ip = request.client.host if request.client else "unknown"
+        keys = [f"u:{username}", f"ip:{ip}"]
+        throttle: af.LoginThrottle = app.state.login_throttle
+        if throttle.blocked(keys):
+            raise HTTPException(429, "too many failed attempts; try again later")
+        user = store.authenticate(username, body.password)
+        if user is None:
+            throttle.fail(keys)
+            with Session(engine) as s2:  # own transaction: the request session rolls back on the 401
+                s2.add(AuditLog(actor=username if af.USERNAME_RE.match(username) else "(invalid)",
+                                action="auth.login_failed", target="session", meta={}))
+                s2.commit()
+            raise HTTPException(401, "invalid username or password")
+        throttle.reset(f"u:{username}")
+        value, csrf = codec.issue(user)
+        _set_cookies(response, value, csrf, codec.ttl)
+        s.add(AuditLog(actor=user.username, action="auth.login", target="session", meta={}))
+        return {"subject": user.username, "role": user.role}
+
+    @app.post("/api/v1/auth/logout")
+    def logout(request: Request, response: Response, s: Session = Depends(db)):
+        p = session_principal(request)  # enforces CSRF when a valid session exists
+        response.delete_cookie(af.SESSION_COOKIE, path="/", secure=settings.cookie_secure, httponly=True,
+                               samesite="strict")
+        response.delete_cookie(af.CSRF_COOKIE, path="/", secure=settings.cookie_secure, samesite="strict")
+        if p:
+            s.add(AuditLog(actor=p.subject, action="auth.logout", target="session", meta={}))
+        return {"logged_out": True}
+
+    @app.get("/api/v1/auth/me")
+    def me(p: Principal = Depends(require("viewer"))):
+        return {"subject": p.subject, "role": p.role}
 
     @app.get("/healthz")
     def health():
