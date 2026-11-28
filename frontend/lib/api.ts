@@ -42,6 +42,7 @@ export function errorText(e: unknown): string {
     if (e.status === 401) return "로그인이 필요합니다.";
     if (e.status === 429) return "로그인 실패가 많아 잠시 후 다시 시도해야 합니다.";
     if (e.status === 503) return "서버 로그인 설정이 완료되지 않았습니다.";
+    if (e.status >= 500) return "서버에 연결할 수 없거나 오류가 발생했습니다. 잠시 후 다시 시도하세요.";
     if (e.status === 403) return "권한이 없습니다.";
     return e.message;
   }

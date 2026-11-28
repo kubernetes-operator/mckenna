@@ -82,3 +82,12 @@ describe("mail labels", () => {
     expect(summarizeCounts({ accepted: 2, failed: 1 })).toBe("릴레이 수락 2 · 실패 1");
   });
 });
+
+describe("Heading mirrors mockup heading()", () => {
+  it("renders eyebrow, h1 and subtitle like the mockup", async () => {
+    const { Heading } = await import("@/components/Shell");
+    const html = renderToStaticMarkup(<Heading title="EOS / Lifecycle" sub="s" />);
+    expect(html).toBe('<div class="eyebrow">PLAYCE / EOS / LIFECYCLE</div><h1>EOS / Lifecycle</h1><p class="muted">s</p>');
+    expect(mock("v0.3")).toContain("`<div class=\"eyebrow\">PLAYCE / ${a.toUpperCase()}</div><h1>${a}</h1><p class=\"muted\">${b}</p>`");
+  });
+});
