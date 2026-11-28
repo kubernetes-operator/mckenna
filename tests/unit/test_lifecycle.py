@@ -183,3 +183,17 @@ def test_backfill_custom_range_validation(session, demo_product):
     with pytest.raises(h.LifecycleError):
         h.run_backfill(session, adapters=[], products=[], today=TODAY, mode="manual", triggered_by="a",
                        idempotency_key="bad", range_start=date(2026, 1, 1), range_end=date(2025, 1, 1))
+
+
+def test_backfill_without_product_selection_is_never_a_silent_success(session, demo_product):
+    """Regression (E2E 2026-11-29): empty selection returned 'succeeded' with no gaps."""
+    run = h.run_backfill(session, adapters=[], products=[], today=TODAY, mode="initial", triggered_by="a",
+                         idempotency_key="bf-empty-1")
+    assert run.status == "partial"
+    assert run.gaps == [{"product": "fixture-os", "reason": "no official source adapter configured"}]
+
+
+def test_backfill_with_no_products_at_all_reports_gap(session):
+    run = h.run_backfill(session, adapters=[], products=[], today=TODAY, mode="initial", triggered_by="a",
+                         idempotency_key="bf-empty-2")
+    assert run.status == "partial" and run.gaps[0]["reason"] == "no products selected or enabled"

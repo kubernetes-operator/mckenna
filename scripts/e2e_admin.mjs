@@ -1,0 +1,122 @@
+// Logged-in admin E2E over the Chrome DevTools Protocol (no extra npm deps; Node >= 22 WebSocket).
+// Driven by scripts/run_e2e.py, which provides a throwaway API/DB/account. Never use real accounts.
+// Env: E2E_APP, E2E_CHROME, E2E_USER, E2E_PASS, E2E_OUT
+import { spawn } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+const { E2E_APP: APP, E2E_CHROME: CHROME, E2E_USER: USER, E2E_PASS: PASS, E2E_OUT: OUT } = process.env;
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const results = [];
+const check = (name, ok, detail = "") => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`); };
+
+const profile = mkdtempSync(join(tmpdir(), "mck-e2e-"));
+const chrome = spawn(CHROME, ["--headless", "--no-sandbox", "--disable-gpu", "--remote-debugging-port=0",
+  `--user-data-dir=${profile}`, "--window-size=1440,1000", "about:blank"], { stdio: "ignore" });
+
+async function main() {
+  const portFile = join(profile, "DevToolsActivePort");
+  for (let i = 0; i < 100 && !existsSync(portFile); i++) await sleep(100);
+  const port = readFileSync(portFile, "utf8").split("\n")[0];
+  const { webSocketDebuggerUrl } = await (await fetch(`http://127.0.0.1:${port}/json/version`)).json();
+  const ws = new WebSocket(webSocketDebuggerUrl);
+  await new Promise((r) => ws.addEventListener("open", r, { once: true }));
+  let id = 0;
+  const pending = new Map();
+  const listeners = [];
+  ws.addEventListener("message", (ev) => {
+    const m = JSON.parse(ev.data);
+    if (m.id && pending.has(m.id)) { const p = pending.get(m.id); pending.delete(m.id); m.error ? p.rej(new Error(m.error.message)) : p.res(m.result); }
+    else for (const l of listeners) l(m);
+  });
+  const send = (method, params = {}, sessionId) => new Promise((res, rej) => {
+    const mid = ++id; pending.set(mid, { res, rej }); ws.send(JSON.stringify({ id: mid, method, params, sessionId }));
+  });
+  const { targetId } = await send("Target.createTarget", { url: "about:blank" });
+  const { sessionId: S } = await send("Target.attachToTarget", { targetId, flatten: true });
+  const cdp = (m, p) => send(m, p, S);
+  await cdp("Page.enable"); await cdp("Runtime.enable");
+  // auto-accept confirm() dialogs (unsubscribe confirmation), record their text
+  const dialogs = [];
+  listeners.push((m) => {
+    if (m.method === "Page.javascriptDialogOpening" && m.sessionId === S) {
+      dialogs.push(m.params.message); cdp("Page.handleJavaScriptDialog", { accept: true });
+    }
+  });
+  const evaluate = async (expr) => (await cdp("Runtime.evaluate", { expression: expr, awaitPromise: true, returnByValue: true })).result.value;
+  const url = () => evaluate("location.pathname + location.search");
+  const text = () => evaluate("document.body.innerText");
+  const waitFor = async (pred, ms = 10000) => { for (let t = 0; t < ms; t += 200) { if (await pred()) return true; await sleep(200); } return false; };
+  const goto = async (path) => { await cdp("Page.navigate", { url: APP + path }); await sleep(300); };
+  const shot = async (name) => { const { data } = await cdp("Page.captureScreenshot", { format: "png" }); writeFileSync(join(OUT, `${name}.png`), Buffer.from(data, "base64")); };
+  // React-controlled inputs need the native setter + input event
+  const fill = (sel, value) => evaluate(`(() => { const el = document.querySelector(${JSON.stringify(sel)}); if (!el) return false;
+    const set = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value").set; set.call(el, ${JSON.stringify(value)});
+    el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`);
+  const click = (label) => evaluate(`(() => { const b = [...document.querySelectorAll("button")].find((x) => x.textContent.trim() === ${JSON.stringify(label)});
+    if (!b) return false; b.click(); return true; })()`);
+
+  // 1. unauthenticated admin -> login redirect with next
+  await goto("/admin/branding");
+  check("미로그인 관리자 접근 → 로그인 화면", await waitFor(async () => (await url()).startsWith("/login?next=%2Fadmin%2Fbranding")), await url());
+  await shot("01-login");
+
+  // 2. wrong password then correct login
+  await fill("#username", USER); await fill("#password", "definitely-wrong-pw");
+  await click("로그인");
+  check("잘못된 비밀번호 안내", await waitFor(async () => (await text()).includes("아이디 또는 비밀번호가 올바르지 않습니다")));
+  await fill("#password", PASS); await click("로그인");
+  check("로그인 후 원래 화면으로 이동", await waitFor(async () => (await url()) === "/admin/branding"), await url());
+  check("헤더에 사용자·로그아웃 표시", await waitFor(async () => (await text()).includes(`${USER} · admin`) && (await text()).includes("로그아웃")));
+  check("세션 쿠키는 스크립트로 읽을 수 없음", !(await evaluate("document.cookie")).includes("makenna_session"));
+
+  // 3. branding: set company name -> preview
+  await waitFor(async () => !!(await evaluate("!!document.querySelector('#companyInput')")));
+  await fill("#companyInput", "E2E 예시 회사"); await click("적용");
+  check("회사명 저장 및 미리보기", await waitFor(async () => (await evaluate("[...document.querySelectorAll('.card strong')].some(e => e.textContent === 'E2E 예시 회사')"))));
+  await shot("02-branding");
+
+  // 4. mail: add recipient, unsubscribe (confirm dialog), queue line
+  await goto("/admin/mail");
+  check("메일 화면 기본값: 모의 발송", await waitFor(async () => (await text()).includes("실제 메일은 전송하지 않습니다")));
+  await fill("#newEmail", "e2e.user@example.test"); await click("수신자 추가");
+  check("수신자 추가 · 동의 대기", await waitFor(async () => (await text()).includes("e2e.user@example.test") && (await text()).includes("동의 대기")));
+  await click("수신 해지");
+  check("수신 해지 확인 창 후 상태 변경", await waitFor(async () => (await text()).includes("수신 거부")), dialogs.at(-1) ?? "no dialog");
+  check("대기열 현황 표시", (await text()).includes("분당 한도"));
+  await shot("03-mail");
+
+  // 5. lifecycle: cards + backfill reports partial (no official adapter), no fabricated dates
+  await goto("/admin/lifecycle");
+  check("EOS 통계 카드", await waitFor(async () => (await text()).includes("추적 제품") && (await text()).includes("확인 필요")));
+  await click("Backfill 실행");  // no product selected -> all enabled products
+  check("Backfill: 공식 출처 없음 → partial 보고(제품 미선택 포함)", await waitFor(async () => (await text()).includes("partial") && (await text()).includes("no official source adapter configured")));
+  await shot("04-lifecycle");
+
+  // 6. public lifecycle has evidence links (https only)
+  await goto("/lifecycle");
+  check("공개 EOS: 공식 원문 링크는 https만", await waitFor(async () => evaluate("(() => { const a = [...document.querySelectorAll('a.evidence')]; return a.length > 0 && a.every(x => x.href.startsWith('https://')); })()")));
+  await shot("05-public-lifecycle");
+
+  // 7. logout
+  await goto("/admin/dashboard");
+  await waitFor(async () => (await text()).includes("로그아웃"));
+  await click("로그아웃");
+  check("로그아웃 후 로그인 화면", await waitFor(async () => (await url()).startsWith("/login")));
+  await goto("/admin/mail");
+  check("로그아웃 후 관리자 재접근 차단", await waitFor(async () => (await url()).startsWith("/login")));
+  ws.close();
+}
+
+let failed = false;
+try { await main(); } catch (e) { check("e2e script error", false, String(e)); }
+finally {
+  chrome.kill("SIGKILL");
+  await sleep(300);
+  rmSync(profile, { recursive: true, force: true });
+  writeFileSync(join(OUT, "results.json"), JSON.stringify(results, null, 2));
+  failed = results.some((r) => !r.ok);
+  console.log(`${results.filter((r) => r.ok).length}/${results.length} passed`);
+  process.exit(failed ? 1 : 0);
+}

@@ -182,6 +182,10 @@ def run_backfill(session: Session, *, adapters: list[LifecycleAdapter], products
     session.flush()
     cov = CoverageReport()
     failures = 0
+    if not products:  # empty selection = all enabled products (never a silent no-op "success")
+        products = list(session.scalars(select(Product.slug).where(Product.enabled.is_(True)).order_by(Product.slug)))
+    if not products:
+        cov.gaps.append({"reason": "no products selected or enabled"})
     if not adapters:  # never report success when no official source was consulted
         for slug in products:
             cov.gaps.append({"product": slug, "reason": "no official source adapter configured"})
@@ -208,8 +212,8 @@ def run_backfill(session: Session, *, adapters: list[LifecycleAdapter], products
             run.records_revised += stat["revised"]
             run.records_unchanged += stat["unchanged"]
     run.source_coverage, run.gaps = cov.per_source, cov.gaps
-    if not adapters:
-        run.status = "partial" if products else "succeeded"
+    if not adapters or not products:
+        run.status = "partial"  # nothing was verified against an official source
     else:
         run.status = "succeeded" if failures == 0 else ("failed" if failures == len(products) * max(len(adapters), 1) else "partial")
     run.finished_at = utcnow()
