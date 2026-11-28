@@ -21,8 +21,14 @@
 - `MAKENNA_TEST_PG_URL=... pytest -k postgres` (로컬 임시 컨테이너 postgres:17-alpine, 테스트 후 삭제) → **2 passed**: upgrade head, ORM 스키마 일치, lifecycle DELETE trigger 차단.
 - SMTP는 127.0.0.1의 aiosmtpd fixture + 테스트용 자체 CA로만 검증. **실제 외부 메일 발송 없음.** 공식 사이트 호출 없음. 테스트 lifecycle 데이터는 가상 FIXTURE 제품·example.test URL만 사용(실제 EOS 날짜 미생성).
 
+### 2차 (같은 날) — Admin/Public API
+- `backend/makenna/api/`: FastAPI `create_app()`; `/api/v1/admin/branding`(GET editor+, PATCH admin), `/branding/logo`, `/mail/settings`(GET/PATCH admin, 비밀값 미노출, auto_send 활성화 409), `/mail/test`(mock; 실제 전송은 `MAKENNA_ALLOW_REAL_MAIL=1` 등 전 게이트 필요), `/mail/groups`, `/mail/recipients`(+CSV import, 그룹 멤버 제거), `/mail/campaigns`(publisher, 요청자≠승인자, 대상 수 확인), `/mail/outbox/{id}/retry`, `/admin/jobs`(type=lifecycle_backfill), `/public/lifecycle`(status/end_from/end_to/product/phase/q, `format=csv`), `/public/unsubscribe`(GET 확인 폼만, POST에서 해지).
+- RBAC는 서버에서 강제. OIDC verifier 미주입 시 모든 관리자 요청 401(데모 로그인/우회 없음). 관리자 쓰기 작업은 audit_logs 기록(설정 값 자체는 기록하지 않음).
+- 공식 출처 adapter가 없으면 backfill은 `partial` + gap "no official source adapter configured" (성공으로 보고하지 않음).
+- 테스트: `pytest -q` → **105 passed, 1 skipped** (API 23건 포함). 외부 메일/외부 사이트 호출 없음.
+
 ### 미해결 / 다음
-1. Admin/Public REST API(`/api/v1/admin/branding`, `/mail/*`, `/public/lifecycle`, 해지 endpoint) 및 RBAC/감사 로그 연결 — Phase 1 인증 골격 필요.
+1. OIDC verifier(Phase 1) 미구현 — 현재 API는 테스트용 verifier 주입으로만 검증. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF/rate limit 미적용.
 2. 프런트엔드(Next.js) 회사 정보·메일 발송 화면, Lifecycle 상태/기간 필터 — v0.2 메뉴·스타일 유지, 신규 메뉴 2개만 추가.
 3. 발행 템플릿(HTML/PDF/메일)에 brand 블록 적용 및 A4 1장 검사(Chromium) — Phase 6.
 4. 실제 EOS 출처 adapter(공식 lifecycle 표/아카이브 문서) 및 fixture — 출처 URL·이용조건 확인 후 구현. 공식 확인 전 날짜 생성 금지.

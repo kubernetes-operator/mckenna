@@ -1,0 +1,425 @@
+"""FastAPI app for the v0.3 endpoints (docs/03 §v0.3 확장).
+
+Admin endpoints: RBAC enforced server-side + audit_logs. Recipient data is admin-only.
+Public endpoints: lifecycle search/CSV and unsubscribe; no recipient or secret data.
+"""
+from __future__ import annotations
+
+import os
+import uuid
+from datetime import date
+from typing import Iterator, Literal
+
+from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi.responses import HTMLResponse, Response
+from pydantic import BaseModel, Field
+from sqlalchemy import Engine, create_engine, select
+from sqlalchemy.orm import Session
+
+from .. import branding as br
+from ..config import Settings
+from ..db.models import (AuditLog, MailCampaign, MailOutbox, Publication, Recipient, RecipientGroup,
+                         RecipientGroupMembership)
+from ..lifecycle import history as lh
+from ..mail import outbox as ob
+from ..mail import recipients as rc
+from ..mail.message import MailValidationError, RenderedMail, build_message, normalize_email
+from ..mail.transports import MockTransport, RealMailNotAllowed, build_transport
+from .auth import Principal, require
+
+MAX_UPLOAD = br.MAX_LOGO_BYTES + 1
+
+
+class BrandingPatch(BaseModel):
+    company_name: str | None = Field(default=None, max_length=br.MAX_COMPANY_NAME * 2)
+    clear_company_name: bool = False
+    clear_logo: bool = False
+    show_on_portal: bool | None = None
+
+
+class MailSettingsPatch(BaseModel):
+    transport: Literal["mock", "smtp_relay", "sendmail"] | None = None
+    host: str | None = Field(default=None, max_length=255)
+    port: int | None = Field(default=None, ge=1, le=65535)
+    tls_mode: Literal["starttls", "implicit"] | None = None
+    sender_name: str | None = Field(default=None, max_length=120)
+    sender_address: str | None = None
+    reply_to: str | None = None
+    secret_ref: str | None = Field(default=None, max_length=128, pattern=r"^[A-Za-z0-9_./-]*$")
+    sendmail_path: str | None = Field(default=None, max_length=255)
+    attach_pdf: bool | None = None
+    logo_mode: Literal["cid", "url", "none"] | None = None
+    rate_per_minute: int | None = Field(default=None, ge=1, le=6000)
+    max_attempts: int | None = Field(default=None, ge=1, le=20)
+    enabled: bool | None = None
+    auto_send: bool | None = None
+
+
+class TestMail(BaseModel):
+    to: str
+
+
+class RecipientIn(BaseModel):
+    email: str
+    display_name: str | None = Field(default=None, max_length=120)
+    consent: Literal["pending", "subscribed"] = "pending"
+    groups: list[str] = []
+
+
+class GroupIn(BaseModel):
+    slug: str = Field(pattern=r"^[a-z0-9-]{1,64}$")
+    name: str = Field(max_length=120)
+    kind: Literal["weekly", "security", "test"]
+
+
+class CampaignIn(BaseModel):
+    publication_id: uuid.UUID
+    group: str
+    mode: Literal["test", "production"]
+    idempotency_key: str = Field(min_length=8, max_length=128)
+
+
+class ApproveIn(BaseModel):
+    confirmed_count: int = Field(ge=0)
+
+
+class RetryIn(BaseModel):
+    confirm_unknown: bool = False
+
+
+class JobIn(BaseModel):
+    type: Literal["lifecycle_backfill"]
+    idempotency_key: str = Field(min_length=8, max_length=128)
+    mode: Literal["initial", "incremental", "manual"] = "manual"
+    products: list[str] = []
+    range_start: date | None = None
+    range_end: date | None = None
+
+
+def create_app(engine: Engine | None = None, *, settings: Settings | None = None, store: br.ObjectStore | None = None,
+               lifecycle_adapters: list | None = None, today=None) -> FastAPI:
+    settings = settings or Settings.from_env()
+    engine = engine or create_engine(settings.database_url)
+    app = FastAPI(title="Makenna API (v0.3 subset)", version="0.3.0")
+    app.state.token_verifier = None  # Phase 1 OIDC verifier must be injected; no bypass
+    app.state.store = store or br.InMemoryObjectStore()
+    app.state.lifecycle_adapters = lifecycle_adapters or []
+    app.state.settings = settings
+    _today = today or (lambda: date.today())
+
+    def db() -> Iterator[Session]:
+        with Session(engine) as s:
+            try:
+                yield s
+                s.commit()
+            except Exception:
+                s.rollback()
+                raise
+
+    def audit(s: Session, p: Principal, action: str, target: str, meta: dict | None = None) -> None:
+        s.add(AuditLog(actor=p.subject, action=action, target=target, meta=meta or {}))
+
+    def bad(exc: Exception, code: int = 422):
+        raise HTTPException(code, str(exc)) from exc
+
+    # ------------------------------------------------------------------ branding
+    def branding_view(s: Session) -> dict:
+        cur = br.current_revision(s)
+        st = br._settings(s)
+        return {"revision_id": str(cur.id) if cur else None, "company_name": cur.company_name if cur else None,
+                "has_logo": bool(cur and cur.logo_object_key), "logo_sha256": cur.logo_sha256 if cur else None,
+                "logo_width": cur.logo_width if cur else None, "logo_height": cur.logo_height if cur else None,
+                "show_on_portal": st.show_on_portal, "uses_default_header": cur is None}
+
+    @app.get("/api/v1/admin/branding")
+    def get_branding(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        return branding_view(s)
+
+    @app.patch("/api/v1/admin/branding")
+    def patch_branding(body: BrandingPatch, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        kw = {}
+        if body.clear_company_name:
+            kw["company_name"] = None
+        elif body.company_name is not None:
+            kw["company_name"] = body.company_name
+        if body.clear_logo:
+            kw["logo_bytes"] = None
+        try:
+            br.update_branding(s, app.state.store, p.subject, **kw)
+        except br.BrandingError as exc:
+            bad(exc)
+        if body.show_on_portal is not None:
+            br._settings(s).show_on_portal = body.show_on_portal
+        audit(s, p, "branding.update", "branding", {"fields": sorted(k for k in body.model_dump(exclude_unset=True))})
+        return branding_view(s)
+
+    @app.post("/api/v1/admin/branding/logo")
+    async def upload_logo(file: UploadFile = File(...), s: Session = Depends(db),
+                          p: Principal = Depends(require("admin"))):
+        data = await file.read(MAX_UPLOAD + 1)
+        try:
+            br.update_branding(s, app.state.store, p.subject, logo_bytes=data)
+        except br.BrandingError as exc:
+            bad(exc, 413 if len(data) > br.MAX_LOGO_BYTES else 422)
+        audit(s, p, "branding.logo", "branding", {"bytes": len(data)})
+        return branding_view(s)
+
+    # ------------------------------------------------------------------ mail settings
+    def mail_view(s: Session) -> dict:
+        m = ob.mail_settings(s)
+        return {"enabled": m.enabled, "auto_send": m.auto_send, "transport": m.transport, "host": m.host,
+                "port": m.port, "tls_mode": m.tls_mode, "sender_name": m.sender_name,
+                "sender_address": m.sender_address, "reply_to": m.reply_to, "secret_ref": m.secret_ref,
+                "sendmail_path": m.sendmail_path, "attach_pdf": m.attach_pdf, "logo_mode": m.logo_mode,
+                "rate_per_minute": m.rate_per_minute, "max_attempts": m.max_attempts,
+                "env_mail_enabled": settings.mail_enabled, "real_delivery_possible":
+                    bool(settings.mail_enabled and m.enabled and m.transport != "mock")}
+
+    @app.get("/api/v1/admin/mail/settings")
+    def get_mail(s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        return mail_view(s)
+
+    @app.patch("/api/v1/admin/mail/settings")
+    def patch_mail(body: MailSettingsPatch, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        m = ob.mail_settings(s)
+        data = body.model_dump(exclude_unset=True)
+        try:
+            for f in ("sender_address", "reply_to"):
+                if data.get(f):
+                    data[f] = normalize_email(data[f])
+            for f in ("host", "sender_name"):
+                if data.get(f) and any(c in data[f] for c in "\r\n\x00"):
+                    raise MailValidationError(f"{f}: invalid characters")
+        except MailValidationError as exc:
+            bad(exc)
+        if data.get("sendmail_path") and not os.path.isabs(data["sendmail_path"]):
+            bad(ValueError("sendmail_path must be absolute"))
+        if data.get("auto_send"):
+            bad(ValueError("auto send stays OFF until operations approval (docs/08)"), 409)
+        for k, v in data.items():
+            setattr(m, k, v)
+        audit(s, p, "mail.settings.update", "mail_settings", {"fields": sorted(data)})  # values not logged
+        return mail_view(s)
+
+    @app.post("/api/v1/admin/mail/test")
+    def test_mail(body: TestMail, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        """Test message. Mock unless every real-mail gate is open; real send additionally needs
+        MAKENNA_ALLOW_REAL_MAIL=1 (explicit, out-of-band operator approval)."""
+        m = ob.mail_settings(s)
+        try:
+            to = normalize_email(body.to)
+            sender = m.sender_address or "newsletter@example.invalid"
+            msg = build_message(sender_name=m.sender_name, sender_address=sender, reply_to=m.reply_to, to=to,
+                                message_id=f"<test-{uuid.uuid4().hex}@{sender.split('@')[1]}>",
+                                mail=RenderedMail("[TEST] Playce Tech Intelligence", "<p>테스트 메일</p>", "테스트 메일"),
+                                unsubscribe_url=None)
+        except MailValidationError as exc:
+            bad(exc)
+        if m.transport == "mock":
+            transport = MockTransport()
+        else:
+            if not settings.allow_real_mail:
+                bad(RealMailNotAllowed("real test mail requires operator approval (MAKENNA_ALLOW_REAL_MAIL)"), 409)
+            try:
+                transport = build_transport(m, settings, campaign_approved=True)
+            except RealMailNotAllowed as exc:
+                bad(exc, 409)
+        res = transport.send(msg, sender, to)
+        audit(s, p, "mail.test", "mail_settings", {"transport": transport.name, "outcome": res.outcome})
+        return {"transport": transport.name, "real": transport.is_real, "outcome": res.outcome, "error": res.error}
+
+    # ------------------------------------------------------------------ recipients / groups
+    def group_by_slug(s: Session, slug: str) -> RecipientGroup:
+        g = s.scalar(select(RecipientGroup).where(RecipientGroup.slug == slug))
+        if g is None:
+            raise HTTPException(404, f"group {slug} not found")
+        return g
+
+    @app.get("/api/v1/admin/mail/groups")
+    def list_groups(s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        out = []
+        for g in s.scalars(select(RecipientGroup).order_by(RecipientGroup.slug)):
+            members = rc.deliverable_members(s, g)
+            out.append({"slug": g.slug, "name": g.name, "kind": g.kind, "members": len(members),
+                        "subscribed": sum(r.consent_status == "subscribed" for r in members)})
+        return out
+
+    @app.post("/api/v1/admin/mail/groups", status_code=201)
+    def create_group(body: GroupIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        g = rc.get_or_create_group(s, body.slug, body.name, body.kind)
+        audit(s, p, "mail.group.create", f"group:{g.slug}")
+        return {"slug": g.slug, "name": g.name, "kind": g.kind}
+
+    @app.get("/api/v1/admin/mail/recipients")
+    def list_recipients(group: str | None = None, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        rows = rc.deliverable_members(s, group_by_slug(s, group)) if group else \
+            list(s.scalars(select(Recipient).order_by(Recipient.email)))
+        return [{"id": str(r.id), "email": r.email, "display_name": r.display_name, "consent": r.consent_status,
+                 "suppressed": rc.is_suppressed(s, r.email)} for r in rows]
+
+    @app.post("/api/v1/admin/mail/recipients", status_code=201)
+    def add_recipient(body: RecipientIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        try:
+            r, created = rc.upsert_recipient(s, body.email, display_name=body.display_name, consent=body.consent)
+        except MailValidationError as exc:
+            bad(exc)
+        for slug in body.groups:
+            rc.add_member(s, group_by_slug(s, slug), r)
+        audit(s, p, "mail.recipient.add", f"recipient:{r.id}")
+        return {"id": str(r.id), "email": r.email, "created": created}
+
+    @app.post("/api/v1/admin/mail/recipients/import")
+    async def import_recipients(group: str, consent: Literal["pending", "subscribed"] = "pending",
+                                file: UploadFile = File(...), s: Session = Depends(db),
+                                p: Principal = Depends(require("admin"))):
+        data = await file.read(rc.MAX_CSV_BYTES + 1)
+        try:
+            rep = rc.import_csv(s, data, group_by_slug(s, group), consent=consent)
+        except (MailValidationError, UnicodeDecodeError) as exc:
+            bad(exc)
+        audit(s, p, "mail.recipient.import", f"group:{group}", {"added": rep.added, "invalid": len(rep.invalid)})
+        return {"added": rep.added, "existing": rep.existing, "duplicates_in_file": rep.duplicates_in_file,
+                "invalid": [{"line": ln, "reason": why} for ln, why in rep.invalid]}
+
+    @app.delete("/api/v1/admin/mail/groups/{slug}/members/{recipient_id}", status_code=204)
+    def remove_member(slug: str, recipient_id: uuid.UUID, s: Session = Depends(db),
+                      p: Principal = Depends(require("admin"))):
+        g = group_by_slug(s, slug)
+        m = s.get(RecipientGroupMembership, (g.id, recipient_id))
+        if m is not None:
+            s.delete(m)
+            audit(s, p, "mail.group.remove_member", f"group:{slug}", {"recipient": str(recipient_id)})
+        return Response(status_code=204)
+
+    # ------------------------------------------------------------------ campaigns
+    def campaign_view(s: Session, c: MailCampaign, detail: bool = False) -> dict:
+        v = next(h for h in ob.campaign_history(s) if h["id"] == str(c.id))
+        if detail:
+            v["outbox"] = [{"id": str(o.id), "email": o.recipient_email, "status": o.status, "attempts": o.attempts,
+                            "last_error": o.last_error, "next_attempt_at": o.next_attempt_at.isoformat()
+                            if o.next_attempt_at else None}
+                           for o in s.scalars(select(MailOutbox).where(MailOutbox.campaign_id == c.id)
+                                              .order_by(MailOutbox.recipient_email))]
+        return v
+
+    @app.get("/api/v1/admin/mail/campaigns")
+    def list_campaigns(s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        return ob.campaign_history(s)
+
+    @app.post("/api/v1/admin/mail/campaigns", status_code=201)
+    def create_campaign(body: CampaignIn, s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        pub = s.get(Publication, body.publication_id)
+        if pub is None:
+            raise HTTPException(404, "publication not found")
+        try:
+            c = ob.create_campaign(s, publication=pub, group=group_by_slug(s, body.group), mode=body.mode,
+                                   requested_by=p.subject, idempotency_key=body.idempotency_key)
+        except ob.CampaignError as exc:
+            bad(exc, 409)
+        audit(s, p, "mail.campaign.request", f"campaign:{c.id}", {"mode": c.mode, "expected": c.expected_count})
+        return campaign_view(s, c)
+
+    @app.get("/api/v1/admin/mail/campaigns/{cid}")
+    def get_campaign(cid: uuid.UUID, s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        c = s.get(MailCampaign, cid)
+        if c is None:
+            raise HTTPException(404, "campaign not found")
+        return campaign_view(s, c, detail=True)
+
+    @app.post("/api/v1/admin/mail/campaigns/{cid}/approve")
+    def approve(cid: uuid.UUID, body: ApproveIn, s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        c = s.get(MailCampaign, cid)
+        if c is None:
+            raise HTTPException(404, "campaign not found")
+        m = ob.mail_settings(s)
+        if c.mode == "production" and m.transport != "mock" and not (settings.mail_enabled and m.enabled):
+            bad(RealMailNotAllowed("real delivery disabled; enable MAIL_ENABLED and mail settings first"), 409)
+        domain = (m.sender_address or "newsletter@example.invalid").split("@")[1]
+        try:
+            n = ob.approve_and_enqueue(s, c, approver=p.subject, confirmed_count=body.confirmed_count,
+                                       sender_domain=domain)
+        except ob.CampaignError as exc:
+            bad(exc, 409)
+        audit(s, p, "mail.campaign.approve", f"campaign:{c.id}", {"queued": n})
+        return campaign_view(s, c)
+
+    @app.post("/api/v1/admin/mail/outbox/{oid}/retry")
+    def retry(oid: uuid.UUID, body: RetryIn, s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        try:
+            o = ob.retry_failed(s, oid, actor=p.subject, confirm_unknown=body.confirm_unknown)
+        except ob.CampaignError as exc:
+            bad(exc, 409)
+        audit(s, p, "mail.outbox.retry", f"outbox:{o.id}", {"confirm_unknown": body.confirm_unknown})
+        return {"id": str(o.id), "status": o.status}
+
+    # ------------------------------------------------------------------ jobs: lifecycle backfill
+    @app.post("/api/v1/admin/jobs", status_code=202)
+    def create_job(body: JobIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        try:
+            run = lh.run_backfill(s, adapters=app.state.lifecycle_adapters, products=body.products, today=_today(),
+                                  mode=body.mode, triggered_by=p.subject, idempotency_key=body.idempotency_key,
+                                  years=settings.eos_history_years, range_start=body.range_start,
+                                  range_end=body.range_end)
+        except lh.LifecycleError as exc:
+            bad(exc)
+        audit(s, p, "job.lifecycle_backfill", f"backfill:{run.id}", {"status": run.status})
+        return {"job_id": str(run.id), "type": "lifecycle_backfill", "status": run.status,
+                "range": [run.range_start.isoformat(), run.range_end.isoformat()],
+                "added": run.records_added, "revised": run.records_revised, "unchanged": run.records_unchanged,
+                "coverage": run.source_coverage, "gaps": run.gaps}
+
+    # ------------------------------------------------------------------ public
+    @app.get("/api/v1/public/lifecycle")
+    def public_lifecycle(status: Literal["all", "active", "expired", "unknown"] = "all",
+                         end_from: date | None = None, end_to: date | None = None,
+                         product: list[str] = Query(default=[]), phase: list[str] = Query(default=[]),
+                         q: str | None = Query(default=None, max_length=64),
+                         format: Literal["json", "csv"] = "json", s: Session = Depends(db)):
+        try:
+            rows = lh.search(s, lh.LifecycleQuery(status=status, end_from=end_from, end_to=end_to,
+                                                  products=tuple(product), phases=tuple(phase), q=q),
+                             today=_today(), years=settings.eos_history_years)
+        except lh.LifecycleError as exc:
+            bad(exc)
+        for r in rows:
+            r.pop("superseded", None)
+        if format == "csv":
+            return Response(lh.to_csv(rows), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="lifecycle.csv"'})
+        start, end = lh.default_window(_today(), settings.eos_history_years)
+        return {"default_window": [start.isoformat(), end.isoformat()], "count": len(rows), "items": rows,
+                "notice": "공식 근거가 확인되지 않은 날짜는 Unknown으로 표시합니다. 과거 5년 전체 확보를 보장하지 않습니다."}
+
+    def _secret() -> bytes:
+        raw = os.environ.get(settings.unsubscribe_secret_ref, "").encode()
+        if len(raw) < 32:
+            raise HTTPException(503, "unsubscribe not configured")
+        return raw
+
+    @app.get("/api/v1/public/unsubscribe", response_class=HTMLResponse)
+    def unsubscribe_form(token: str = Query(max_length=512)):
+        # GET never unsubscribes (mail scanners prefetch links); it renders a confirm form.
+        from html import escape
+        if rc.verify_unsubscribe_token(_secret(), token) is None:
+            raise HTTPException(400, "invalid or expired link")
+        return (f'<!doctype html><meta charset="utf-8"><title>수신 해지</title><form method="post">'
+                f'<input type="hidden" name="token" value="{escape(token, quote=True)}">'
+                f'<p>Playce Tech Intelligence 메일 수신을 해지하시겠습니까?</p><button>수신 해지</button></form>')
+
+    @app.post("/api/v1/public/unsubscribe")
+    async def unsubscribe(request: Request, s: Session = Depends(db)):
+        token = request.query_params.get("token")
+        if token is None:
+            form = await request.form()
+            token = str(form.get("token", ""))
+        email = rc.verify_unsubscribe_token(_secret(), token[:512])
+        if email is None:
+            raise HTTPException(400, "invalid or expired link")
+        rc.suppress(s, email, "unsubscribe")
+        return {"unsubscribed": True}  # address not echoed
+
+    @app.get("/healthz")
+    def health():
+        return {"status": "ok"}
+
+    return app

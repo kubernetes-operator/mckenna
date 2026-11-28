@@ -174,6 +174,9 @@ def run_backfill(session: Session, *, adapters: list[LifecycleAdapter], products
     session.flush()
     cov = CoverageReport()
     failures = 0
+    if not adapters:  # never report success when no official source was consulted
+        for slug in products:
+            cov.gaps.append({"product": slug, "reason": "no official source adapter configured"})
     for slug in products:
         for ad in adapters:
             stat = {"added": 0, "revised": 0, "unchanged": 0, "rejected": 0, "error": None}
@@ -197,7 +200,10 @@ def run_backfill(session: Session, *, adapters: list[LifecycleAdapter], products
             run.records_revised += stat["revised"]
             run.records_unchanged += stat["unchanged"]
     run.source_coverage, run.gaps = cov.per_source, cov.gaps
-    run.status = "succeeded" if failures == 0 else ("failed" if failures == len(products) * max(len(adapters), 1) else "partial")
+    if not adapters:
+        run.status = "partial" if products else "succeeded"
+    else:
+        run.status = "succeeded" if failures == 0 else ("failed" if failures == len(products) * max(len(adapters), 1) else "partial")
     run.finished_at = utcnow()
     session.flush()
     return run
