@@ -53,6 +53,13 @@
 - 운영 가이드: `docs/10-file-login.md`.
 - 테스트(실제 실행): `pytest -q` **128 passed, 1 skipped**(로그인 21건 신규), `tsc` 통과, `vitest` **21 passed**, `next build` 성공. 스모크(임시 계정·임시 비밀값, Next 프록시 경유): 로그인 화면 200, 미로그인 401, 잘못된 비밀번호 401, 로그인 200, CSRF 없는 변경 403, CSRF 포함 200, 로그아웃 후 401, 로그에 비밀번호 노출 0건. 임시 파일·서버 정리 완료.
 
+### Sendmail 연동 준비 (2026-11-29, 브랜치 `feature/sendmail-readiness`)
+- 보안 수정: 관리자가 `sendmail_path`를 임의 실행 파일(예: `/bin/sh`)로 바꿀 수 있어 메시지 본문이 명령으로 실행될 수 있었음 → 허용 목록(`SENDMAIL_PATH` 환경 변수 + `/usr/sbin/sendmail`)만 허용. API 변경 요청과 실제 전송 생성 두 곳 모두에서 거부.
+- `GET /api/v1/admin/mail/sendmail/check`(admin): 설치·링크·실행 권한·소유자·쓰기 권한 점검, 실제 발송 조건 상태 표시. 프로그램을 실행하지 않고 메일도 보내지 않음(테스트로 검증).
+- 메일 발송 화면: 전송 방식이 Sendmail일 때 허용 경로 선택과 연동 점검 버튼.
+- 연동 절차: `docs/11-sendmail-integration.md`. 현재 서버에는 `/usr/sbin/sendmail` 없음(확인).
+- 테스트(실제 실행): `pytest -q` **134 passed, 1 skipped**(신규 6건), `tsc` 통과, `vitest` **21 passed**, `next build` 성공. 실제 메일 발송 없음.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교(목업 대비 스크린샷 diff)와 브라우저 E2E 미실시. 수신자 개별 추가/해지 UI, 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

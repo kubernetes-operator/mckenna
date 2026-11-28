@@ -23,6 +23,7 @@ from ..db.models import (AuditLog, MailCampaign, MailOutbox, Publication, Recipi
 from ..lifecycle import history as lh
 from ..mail import outbox as ob
 from ..mail import recipients as rc
+from ..mail import sendmail_check as smc
 from ..mail.message import MailValidationError, RenderedMail, build_message, normalize_email
 from ..mail.transports import MockTransport, RealMailNotAllowed, build_transport
 from .. import auth_file as af
@@ -192,6 +193,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
                 "sender_address": m.sender_address, "reply_to": m.reply_to, "secret_ref": m.secret_ref,
                 "sendmail_path": m.sendmail_path, "attach_pdf": m.attach_pdf, "logo_mode": m.logo_mode,
                 "rate_per_minute": m.rate_per_minute, "max_attempts": m.max_attempts,
+                "sendmail_allowed_paths": list(smc.allowed_paths(settings.sendmail_path)),
                 "env_mail_enabled": settings.mail_enabled, "real_delivery_possible":
                     bool(settings.mail_enabled and m.enabled and m.transport != "mock")}
 
@@ -212,14 +214,24 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
                     raise MailValidationError(f"{f}: invalid characters")
         except MailValidationError as exc:
             bad(exc)
-        if data.get("sendmail_path") and not os.path.isabs(data["sendmail_path"]):
-            bad(ValueError("sendmail_path must be absolute"))
+        if "sendmail_path" in data and not smc.is_allowed(data["sendmail_path"], settings.sendmail_path):
+            bad(ValueError(f"sendmail_path must be one of {list(smc.allowed_paths(settings.sendmail_path))} "
+                           "(operator sets SENDMAIL_PATH)"))
         if data.get("auto_send"):
             bad(ValueError("auto send stays OFF until operations approval (docs/08)"), 409)
         for k, v in data.items():
             setattr(m, k, v)
         audit(s, p, "mail.settings.update", "mail_settings", {"fields": sorted(data)})  # values not logged
         return mail_view(s)
+
+    @app.get("/api/v1/admin/mail/sendmail/check")
+    def sendmail_check(s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        """Inspect the configured sendmail binary on disk. Never executes it and never sends mail."""
+        m = ob.mail_settings(s)
+        r = smc.check_sendmail(m.sendmail_path or "", settings.sendmail_path).as_dict()
+        r["real_delivery_gates"] = {"env MAIL_ENABLED": settings.mail_enabled, "settings.enabled": m.enabled,
+                                    "transport=sendmail": m.transport == "sendmail"}
+        return r
 
     @app.post("/api/v1/admin/mail/test")
     def test_mail(body: TestMail, s: Session = Depends(db), p: Principal = Depends(require("admin"))):

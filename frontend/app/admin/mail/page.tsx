@@ -11,8 +11,9 @@ interface MailSettings {
   enabled: boolean; auto_send: boolean; transport: "mock" | "smtp_relay" | "sendmail"; host: string | null;
   port: number; tls_mode: "starttls" | "implicit"; sender_name: string | null; sender_address: string | null;
   reply_to: string | null; secret_ref: string | null; sendmail_path: string; attach_pdf: boolean;
-  env_mail_enabled: boolean; real_delivery_possible: boolean;
+  env_mail_enabled: boolean; real_delivery_possible: boolean; sendmail_allowed_paths: string[];
 }
+interface SendmailCheck { path: string; allowed: boolean; exists: boolean; resolved: string | null; ready: boolean; problems: string[] }
 interface Group { slug: string; name: string; kind: string; members: number; subscribed: number }
 interface Campaign {
   id: string; publication_id: string; group_id: string; mode: string; transport: string; status: string;
@@ -27,6 +28,7 @@ export default function MailPage() {
   const [camps, setCamps] = useState<Campaign[]>([]);
   const [detail, setDetail] = useState<{ id: string; outbox: OutboxRow[] } | null>(null);
   const [testTo, setTestTo] = useState("");
+  const [smCheck, setSmCheck] = useState<SendmailCheck | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [toastNode, toast] = useToast();
 
@@ -45,6 +47,11 @@ export default function MailPage() {
       setS(await api<MailSettings>("/api/v1/admin/mail/settings", { method: "PATCH", body: JSON.stringify(patch) }));
       toast("설정 저장됨");
     } catch (e) { toast(errorText(e)); }
+  }
+
+  async function checkSendmail() {
+    try { setSmCheck(await api<SendmailCheck>("/api/v1/admin/mail/sendmail/check")); }
+    catch (e) { toast(errorText(e)); }
   }
 
   async function sendTest(el: HTMLInputElement) {
@@ -112,6 +119,21 @@ export default function MailPage() {
               <option value="smtp_relay">SMTP Relay (권장)</option>
               <option value="sendmail">Local Sendmail</option>
             </select>
+            {s.transport === "sendmail" ? (
+              <>
+                <label htmlFor="sendmailPath">Sendmail 경로 (운영자 허용 목록)</label>
+                <select id="sendmailPath" value={s.sendmail_path} onChange={(e) => saveSettings({ sendmail_path: e.target.value })}>
+                  {s.sendmail_allowed_paths.map((p) => <option key={p} value={p}>{p}</option>)}
+                </select>
+                <button onClick={checkSendmail}>Sendmail 연동 점검 (실행·발송 없음)</button>
+                {smCheck ? (
+                  <p className="muted">
+                    <span className={`tag ${smCheck.ready ? "" : "urgent"}`}>{smCheck.ready ? "연동 가능" : "준비 안 됨"}</span>{" "}
+                    {smCheck.ready ? (smCheck.resolved ?? smCheck.path) : smCheck.problems.join(" · ")}
+                  </p>
+                ) : null}
+              </>
+            ) : null}
             <label htmlFor="host">SMTP 서버</label>
             <input id="host" defaultValue={s.host ?? ""} placeholder="smtp.example.org" onBlur={(e) => saveSettings({ host: e.target.value })} />
             <label htmlFor="port">포트</label>

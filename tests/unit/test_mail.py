@@ -318,3 +318,50 @@ def test_sendmail_exit_codes_and_timeout(fake_sendmail):
 def test_sendmail_rejects_relative_path_and_option_like_rcpt():
     assert SendmailTransport(path="sendmail").send(_msg("a@example.test"), "n@example.test", "a@example.test").outcome == PERMANENT
     assert SendmailTransport(path="/bin/true").send(_msg("a@example.test"), "n@example.test", "-oQ").outcome == PERMANENT
+
+
+# ----------------------------------------------------------------- sendmail readiness / allowlist
+from makenna.mail import sendmail_check as smc  # noqa: E402
+
+
+def test_sendmail_allowlist():
+    assert smc.is_allowed("/usr/sbin/sendmail", None)
+    assert smc.is_allowed("/opt/mta/bin/sendmail", "/opt/mta/bin/sendmail")
+    for bad in ("/bin/sh", "/usr/sbin/../../bin/sh", "sendmail", "", None, "/usr/sbin//sendmail"):
+        assert not smc.is_allowed(bad, "/opt/mta/bin/sendmail")
+
+
+def test_sendmail_check_missing_binary(tmp_path):
+    p = str(tmp_path / "sendmail")
+    r = smc.check_sendmail(p, p)
+    assert r.allowed and not r.exists and not r.ready and "설치" in r.problems[0]
+
+
+def test_sendmail_check_ready_and_bad_perms(tmp_path):
+    p = tmp_path / "sendmail"
+    p.write_text("#!/bin/sh\nexit 0\n")
+    os.chmod(p, 0o755)
+    r = smc.check_sendmail(str(p), str(p))
+    assert r.ready and r.executable and r.regular_file, r.problems
+    os.chmod(p, 0o775)
+    assert "쓰기" in " ".join(smc.check_sendmail(str(p), str(p)).problems)
+    os.chmod(p, 0o644)
+    assert not smc.check_sendmail(str(p), str(p)).executable
+
+
+def test_sendmail_check_never_executes(tmp_path):
+    marker = tmp_path / "ran"
+    p = tmp_path / "sendmail"
+    p.write_text(f"#!/bin/sh\ntouch {marker}\n")
+    os.chmod(p, 0o755)
+    smc.check_sendmail(str(p), str(p))
+    assert not marker.exists()
+
+
+def test_build_transport_refuses_unlisted_sendmail(session, monkeypatch):
+    monkeypatch.setenv("MAIL_ENABLED", "true")
+    monkeypatch.delenv("SENDMAIL_PATH", raising=False)
+    m = ob.mail_settings(session)
+    m.enabled, m.transport, m.sendmail_path = True, "sendmail", "/bin/sh"
+    with pytest.raises(RealMailNotAllowed, match="allowlist"):
+        build_transport(m, Settings.from_env(), campaign_approved=True)
