@@ -27,7 +27,7 @@ def test_create_env(tmp_path, monkeypatch, capsys, pg):
     for k in ("MAKENNA_SESSION_SECRET", "MAIL_UNSUBSCRIBE_SECRET"):
         assert len(env[k]) == 64 and env[k] not in out
     assert env["MAIL_ENABLED"] == "false" and env["MAIL_TRANSPORT"] == "mock" and env["MAKENNA_ALLOW_REAL_MAIL"] == "false"
-    assert env["AUTO_PUBLISH"] == "false" and env["MAKENNA_LIFECYCLE_SOURCES"] == "all"
+    assert env["AUTO_PUBLISH"] == "false" and env["MAKENNA_LIFECYCLE_SOURCES"] == "kubernetes,rocky"
     assert env["MAKENNA_OBJECT_DIR"] == str(tmp_path / "var/objects")
     assert env["MAKENNA_USERS_FILE"] == str(tmp_path / "secrets/users")
     assert stat.S_IMODE((tmp_path / "secrets").stat().st_mode) == 0o700

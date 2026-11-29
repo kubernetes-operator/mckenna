@@ -39,7 +39,7 @@ def fake_fetch(calls):
 
 @pytest.fixture()
 def api(tmp_path, monkeypatch):
-    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "all")
+    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", ",".join(o.CATALOG))  # restricted ones listed explicitly
     monkeypatch.setenv("MAKENNA_OBJECT_DIR", str(tmp_path / "obj"))
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     event.listen(engine, "connect", lambda c, _: c.execute("PRAGMA foreign_keys=ON"))
@@ -71,8 +71,15 @@ def test_backfill_all_official_sources(api):
         assert recs and all(x.provenance == "official" and x.evidence_url.startswith("https://") for x in recs)
         snaps = {x.id: x for x in s.scalars(select(SourceSnapshot))}
         assert all(x.evidence_id in snaps for x in recs)  # every fact links to the stored page
-        snap = next(iter(snaps.values()))
-        assert isinstance(app.state.store, FileObjectStore) and app.state.store.get(snap.object_key)
+        # raw page copies only for openly licensed sources (terms review); others keep hash/URL/time only
+        assert isinstance(app.state.store, FileObjectStore)
+        for x in recs:
+            snap, slug = snaps[x.evidence_id], s.get(Product, x.product_id).slug
+            assert snap.hash and snap.retrieved_at
+            if o.CATALOG[slug].open_license:
+                assert app.state.store.get(snap.object_key)
+            else:
+                assert snap.object_key is None
         assert s.scalar(select(Source).where(Source.url == o.K8S_URL)).trust == "official"
     # public search shows them with month precision for Ubuntu
     rows = c.get("/api/v1/public/lifecycle", params={"product": "ubuntu"}).json()["items"]
@@ -102,6 +109,19 @@ def test_source_failure_and_format_change_are_reported(api):
     with Session(engine) as s:
         slugs = {s.get(Product, x.product_id).slug for x in s.scalars(select(LifecycleRecord))}
     assert slugs == {"kubernetes"}  # nothing recorded for the failed sources
+
+
+def test_all_means_terms_cleared_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "all")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    app = create_app(engine, settings=Settings.from_env(), today=lambda: TODAY)
+    app.state.token_verifier = {"t-admin": Principal("admin-1", "admin")}.get
+    calls = []
+    app.state.lifecycle_fetch = fake_fetch(calls)
+    r = job(TestClient(app), "official-0005")
+    assert set(r["coverage"]) == {"kubernetes", "rocky"}
+    assert {h.split("/")[2] for h in calls} == {"kubernetes.io", "docs.rockylinux.org"}
 
 
 def test_sources_off_by_default(tmp_path, monkeypatch):

@@ -63,15 +63,29 @@ class ProductInfo:
     slug: str
     name: str
     category: str
+    terms: str  # summary of the site's terms of use (reviewed 2026-11-29, see docs/13)
+    terms_url: str
+    open_license: bool  # content under an open license -> raw page copy may be kept as evidence
 
 
 CATALOG = {
-    "kubernetes": ProductInfo("kubernetes", "Kubernetes", "platform"),
-    "ubuntu": ProductInfo("ubuntu", "Ubuntu", "os"),
-    "rhel": ProductInfo("rhel", "Red Hat Enterprise Linux", "os"),
-    "rocky": ProductInfo("rocky", "Rocky Linux", "os"),
-    "windows-server": ProductInfo("windows-server", "Windows Server", "os"),
+    "kubernetes": ProductInfo("kubernetes", "Kubernetes", "platform", "CC BY 4.0 (LF Projects terms of use)",
+                              "https://lfprojects.org/policies/terms-of-use/", True),
+    "ubuntu": ProductInfo("ubuntu", "Ubuntu", "os",
+                          "Canonical terms: download/print for personal, education and non-commercial use only",
+                          "https://ubuntu.com/legal/terms", False),
+    "rhel": ProductInfo("rhel", "Red Hat Enterprise Linux", "os",
+                        "Red Hat terms of use 4(e): no robot, spider or site/search retrieval application",
+                        "https://www.redhat.com/en/about/terms-use", False),
+    "rocky": ProductInfo("rocky", "Rocky Linux", "os", "CC BY-SA 4.0 (rocky-linux/documentation)",
+                         "https://rockylinux.org/licensing", True),
+    "windows-server": ProductInfo("windows-server", "Windows Server", "os",
+                                  "Microsoft terms of use: personal and non-commercial use limitation",
+                                  "https://learn.microsoft.com/en-us/legal/termsofuse", False),
 }
+# Terms review 2026-11-29: only these are enabled by `all`/defaults. The others need an explicit
+# opt-in after the operator's legal review (MAKENNA_LIFECYCLE_SOURCES=kubernetes,rocky,ubuntu,...).
+TERMS_CLEARED = ("kubernetes", "rocky")
 
 
 class SourceError(Exception):
@@ -408,7 +422,6 @@ def parse_windows(f: Fetched) -> list[Observation]:
 # What the official sources do not publish (checked 2026-11-29). Reported as gaps on every run so
 # nobody mistakes "not listed" for "ended"; such branches stay Unknown until an official date exists.
 KNOWN_GAPS = {
-    "rhel": ["RHEL 7 and older are not in the official lifecycle API (only 8, 9, 10)"],
     "ubuntu": ["past interim (non-LTS) releases are not listed on the release-cycle page"],
     "windows-server": ["only LTSC releases are collected (Annual Channel / ESU not included)"],
 }
@@ -441,11 +454,13 @@ def store_snapshot(session: Session, store, product_slug: str, f: Fetched) -> uu
         session.add(src)
         session.flush()
     src.last_success = f.retrieved_at
+    # Raw copies only for openly licensed pages; otherwise keep the sha256 + URL + time (re-fetchable).
+    keep_raw = store is not None and CATALOG[product_slug].open_license
     key = f"snapshots/lifecycle/{f.sha256}"
-    if store is not None:
+    if keep_raw:
         store.put(key, f.body, f.content_type.split(";")[0] or "application/octet-stream")
     snap = SourceSnapshot(source_id=src.id, final_url=f.final_url, retrieved_at=f.retrieved_at, hash=f.sha256,
-                          object_key=key if store is not None else None, parser_version=PARSER_VERSION,
+                          object_key=key if keep_raw else None, parser_version=PARSER_VERSION,
                           http_status=f.status)
     session.add(snap)
     session.flush()
@@ -483,12 +498,15 @@ class OfficialAdapter:
 
 
 def parse_enabled(raw: str) -> list[str]:
-    """MAKENNA_LIFECYCLE_SOURCES: comma list of catalog slugs, 'all', or empty/none (off)."""
+    """MAKENNA_LIFECYCLE_SOURCES: comma list of catalog slugs, 'all', or empty/none (off).
+
+    'all' means all *terms-cleared* sources (TERMS_CLEARED); restricted ones must be listed by name.
+    """
     raw = (raw or "").strip().lower()
     if raw in ("", "none", "off", "false"):
         return []
     if raw == "all":
-        return list(CATALOG)
+        return list(TERMS_CLEARED)
     slugs = [s.strip() for s in raw.split(",") if s.strip()]
     unknown = [s for s in slugs if s not in CATALOG]
     if unknown:
