@@ -164,7 +164,11 @@ class LifecycleRecord(Base):
     superseded_by_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lifecycle_records.id"), nullable=True)
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     backfill_run_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("lifecycle_backfill_runs.id"), nullable=True)
+    # ---- 0003: manual entry of official dates (e.g. RHEL, whose site terms forbid automated retrieval)
+    entry_method: Mapped[str] = mapped_column(String(8), default="auto", server_default="auto")  # auto | manual
+    entered_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # who typed it (never public)
     __table_args__ = (
+        CheckConstraint("entry_method in ('auto','manual')", name="ck_lifecycle_entry_method"),
         CheckConstraint(
             "phase in ('general','security','extended','eol','eos')", name="ck_lifecycle_phase"),
         CheckConstraint("date_kind in ('actual','planned','observed','unknown')", name="ck_lifecycle_date_kind"),

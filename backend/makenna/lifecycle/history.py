@@ -16,7 +16,7 @@ import io
 import json
 import uuid
 from dataclasses import dataclass, field
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Iterable, Protocol
 from urllib.parse import urlsplit
 
@@ -79,10 +79,14 @@ class Observation:
     calculation_basis: str | None = None
     policy: str | None = None
     withdrawn: bool = False
+    entry_method: str = "auto"  # auto (adapter) | manual (typed by an operator from the official page)
+    entered_by: str | None = None
 
     def validate(self) -> None:
         if self.phase not in PHASES:
             raise LifecycleError(f"unknown phase {self.phase!r}")
+        if self.entry_method not in ("auto", "manual"):
+            raise LifecycleError("invalid entry_method")
         if self.provenance not in ("official", "calculated", "unknown"):
             raise LifecycleError("invalid provenance")
         if self.provenance == "unknown":
@@ -105,7 +109,7 @@ class Observation:
 
     def content_hash(self) -> str:
         payload = {k: (v.isoformat() if isinstance(v, (date, datetime)) else v) for k, v in self.__dict__.items()
-                   if k not in ("verified_at", "evidence_id")}
+                   if k not in ("verified_at", "evidence_id", "entry_method", "entered_by")}
         return hashlib.sha256(json.dumps(payload, sort_keys=True, default=str).encode()).hexdigest()
 
 
@@ -129,8 +133,12 @@ def record_observation(session: Session, obs: Observation, *, today: date,
     h = obs.content_hash()
     cur = _current(session, product.id, obs)
     if cur is not None and cur.content_hash == h:
-        if obs.verified_at:
-            cur.verified_at = obs.verified_at  # re-verification timestamp only
+        if obs.verified_at:  # re-verification timestamp only, never moved backwards
+            prev = cur.verified_at
+            if prev is not None and prev.tzinfo is None:
+                prev = prev.replace(tzinfo=timezone.utc)  # SQLite returns naive UTC
+            if prev is None or obs.verified_at > prev:
+                cur.verified_at = obs.verified_at
         return "unchanged"
     new = LifecycleRecord(
         id=uuid.uuid4(), product_id=product.id, branch=obs.branch, phase=obs.phase, end_date=obs.end_date,
@@ -139,7 +147,8 @@ def record_observation(session: Session, obs: Observation, *, today: date,
         date_kind=obs.date_kind if obs.end_date else "unknown", provenance=obs.provenance, edition=obs.edition,
         distribution=obs.distribution, support_conditions=obs.support_conditions,
         calculation_basis=obs.calculation_basis, content_hash=h,
-        withdrawn_at=utcnow() if obs.withdrawn else None, backfill_run_id=run.id if run else None)
+        withdrawn_at=utcnow() if obs.withdrawn else None, backfill_run_id=run.id if run else None,
+        entry_method=obs.entry_method, entered_by=obs.entered_by)
     session.add(new)
     session.flush()
     if cur is not None:
@@ -283,7 +292,7 @@ def search(session: Session, query: LifecycleQuery, *, today: date, years: int =
             "date_kind": rec.date_kind, "provenance": rec.provenance, "precision": rec.precision,
             "support_conditions": rec.support_conditions, "calculation_basis": rec.calculation_basis,
             "source_url": rec.evidence_url, "verified_at": rec.verified_at.isoformat() if rec.verified_at else None,
-            "superseded": rec.superseded_by_id is not None,
+            "superseded": rec.superseded_by_id is not None, "entry_method": rec.entry_method,
         })
     # end date descending; Unknown (no date) last; stable tie-break
     dated = sorted([r for r in rows if r["end_date"]], key=lambda r: (r["end_date"], r["product"], r["branch"]), reverse=True)
@@ -292,7 +301,7 @@ def search(session: Session, query: LifecycleQuery, *, today: date, years: int =
 
 
 CSV_COLUMNS = ["product", "branch", "phase", "edition", "distribution", "end_date", "precision", "status", "date_kind",
-               "provenance", "support_conditions", "calculation_basis", "source_url", "verified_at"]
+               "provenance", "entry_method", "support_conditions", "calculation_basis", "source_url", "verified_at"]
 
 
 def _csv_safe(v) -> str:

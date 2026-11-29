@@ -21,6 +21,7 @@ from ..config import Settings
 from ..db.models import (AuditLog, MailCampaign, MailOutbox, Publication, Recipient, RecipientGroup,
                          RecipientGroupMembership)
 from ..lifecycle import history as lh
+from ..lifecycle import manual as lm
 from ..lifecycle import official as lo
 from ..mail import outbox as ob
 from ..mail import recipients as rc
@@ -99,6 +100,18 @@ class RetryIn(BaseModel):
 class PasswordChangeIn(BaseModel):
     current_password: str = Field(min_length=1, max_length=1024)
     new_password: str = Field(min_length=1, max_length=1024)
+
+
+class ManualLifecycleIn(BaseModel):
+    product: str = Field(min_length=1, max_length=64)
+    branch: str = Field(min_length=1, max_length=32)
+    phase: Literal["general", "security", "extended", "eol", "eos"]
+    end_date: date
+    precision: Literal["day", "month"] = "day"
+    evidence_url: str = Field(min_length=8, max_length=2048)
+    verified_on: date
+    edition: str | None = Field(default=None, max_length=64)
+    support_conditions: str | None = Field(default=None, max_length=200)
 
 
 class JobIn(BaseModel):
@@ -410,6 +423,26 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             bad(exc, 409)
         audit(s, p, "mail.outbox.retry", f"outbox:{o.id}", {"confirm_unknown": body.confirm_unknown})
         return {"id": str(o.id), "status": o.status}
+
+    # ------------------------------------------------------------------ lifecycle: manual entry
+    @app.get("/api/v1/admin/lifecycle/manual")
+    def manual_meta(p: Principal = Depends(require("admin"))):
+        return {"products": lm.meta()}
+
+    @app.post("/api/v1/admin/lifecycle/manual")
+    def manual_entry(body: ManualLifecycleIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        if body.product not in lm.CHECK_PAGES:
+            bad(lh.LifecycleError("unknown product"))
+        try:
+            result, rec = lm.enter(s, lm.ManualEntry(**body.model_dump()), actor=p.subject, today=_today())
+        except lh.LifecycleError as exc:
+            bad(exc)
+        audit(s, p, "lifecycle.manual_entry", f"lifecycle:{rec.id}",
+              {"product": body.product, "branch": rec.branch, "phase": rec.phase, "result": result})
+        return {"result": result, "id": str(rec.id), "branch": rec.branch, "phase": rec.phase,
+                "end_date": rec.end_date.isoformat(), "precision": rec.precision, "date_kind": rec.date_kind,
+                "verified_at": rec.verified_at.isoformat() if rec.verified_at else None,
+                "source_url": rec.evidence_url}
 
     # ------------------------------------------------------------------ jobs: lifecycle backfill
     @app.post("/api/v1/admin/jobs", status_code=202)

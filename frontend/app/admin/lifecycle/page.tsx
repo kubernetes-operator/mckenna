@@ -2,6 +2,7 @@
 // Admin Lifecycle (existing v0.2 menu) + v0.3 historical backfill trigger and coverage/gap report.
 import { useState } from "react";
 import { LifecycleView } from "@/components/LifecycleView";
+import { ManualLifecycleEntry } from "@/components/ManualLifecycleEntry";
 import { AdminShell, Heading } from "@/components/Shell";
 import { useToast } from "@/components/Toast";
 import { api, errorText } from "@/lib/api";
@@ -17,6 +18,7 @@ export default function AdminLifecyclePage() {
   const [to, setTo] = useState("");
   const [job, setJob] = useState<Job | null>(null);
   const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
   const [toastNode, toast] = useToast();
 
   async function run() {
@@ -30,6 +32,7 @@ export default function AdminLifecyclePage() {
     try {
       setJob(await api<Job>("/api/v1/admin/jobs", { method: "POST", body: JSON.stringify(body) }));
       toast("Backfill 완료");
+      setRefresh((n) => n + 1);
     } catch (e) { toast(errorText(e)); } finally { setBusy(false); }
   }
 
@@ -39,7 +42,7 @@ export default function AdminLifecyclePage() {
       <div className="card editor" style={{ marginBottom: 18 }}>
         <h2>과거 EOS Backfill</h2>
         <label htmlFor="bfProducts">제품 (쉼표 구분 slug)</label>
-        <input id="bfProducts" value={products} placeholder="비우면 전체: kubernetes, ubuntu, rhel, rocky, windows-server" onChange={(e) => setProducts(e.target.value)} />
+        <input id="bfProducts" value={products} placeholder="비우면 설정된 자동 수집 출처 전체 (기본: kubernetes, rocky)" onChange={(e) => setProducts(e.target.value)} />
         <div className="grid g3" style={{ gap: 10 }}>
           <div><label htmlFor="bfFrom">시작일 (기본: 5년 전)</label><input id="bfFrom" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div><label htmlFor="bfTo">종료일 (기본: 오늘)</label><input id="bfTo" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
@@ -58,7 +61,8 @@ export default function AdminLifecyclePage() {
           </div>
         ) : null}
       </div>
-      <LifecycleView />
+      <ManualLifecycleEntry toast={toast} onSaved={() => setRefresh((n) => n + 1)} />
+      <LifecycleView refreshKey={refresh} />
       {toastNode}
     </AdminShell>
   );

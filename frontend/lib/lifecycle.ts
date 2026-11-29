@@ -42,6 +42,7 @@ export interface LifeRow {
   calculation_basis: string | null;
   source_url: string | null;
   verified_at: string | null;
+  entry_method?: string;
 }
 
 export interface LifeSummary {
@@ -101,4 +102,19 @@ export const sourceAttributions: Record<string, string> = {
 
 export function attributionsFor(rows: Pick<LifeRow, "product_slug">[]): string[] {
   return [...new Set(rows.map((r) => r.product_slug))].sort().flatMap((s) => (sourceAttributions[s] ? [sourceAttributions[s]] : []));
+}
+
+// 최종 확인일: the day the official page was last checked, as a KST calendar date.
+const kstDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul", year: "numeric", month: "2-digit", day: "2-digit" });
+export function formatCheckedDate(iso: string | null | undefined): string {
+  if (!iso) return "—";
+  const d = new Date(/[zZ]|[+-]\d\d:\d\d$/.test(iso) ? iso : `${iso}Z`);  // naive values are UTC
+  return Number.isNaN(d.getTime()) ? "—" : kstDate.format(d);
+}
+
+export const entryMethodLabel: Record<string, string> = { auto: "자동 수집", manual: "직접 입력" };
+
+/** Today's date in KST as YYYY-MM-DD (default for the manual entry 최종 확인일). */
+export function todayKst(now: Date = new Date()): string {
+  return kstDate.format(now);
 }
