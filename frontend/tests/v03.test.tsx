@@ -122,3 +122,11 @@ describe("formatEndDate", () => {
     expect(formatEndDate({ end_date: null, precision: "day" })).toBe("—");
   });
 });
+
+describe("attributionsFor", () => {
+  it("lists license notices only for openly licensed sources present", async () => {
+    const { attributionsFor } = await import("@/lib/lifecycle");
+    expect(attributionsFor([{ product_slug: "rocky" }, { product_slug: "kubernetes" }, { product_slug: "rocky" }, { product_slug: "ubuntu" }]))
+      .toEqual(["Kubernetes 릴리스 정보 © The Kubernetes Authors, CC BY 4.0", "Rocky Linux 릴리스 정보 © Rocky Enterprise Software Foundation, CC BY-SA 4.0"]);
+  });
+});

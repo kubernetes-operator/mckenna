@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import {
-  dateKindLabel, formatEndDate, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
+  attributionsFor, dateKindLabel, formatEndDate, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
   type LifeFilter, type LifeResponse, type LifeRow, type LifeStatus, type LifeSummary,
 } from "@/lib/lifecycle";
 
@@ -54,6 +54,7 @@ export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
         </tbody>
       </table>
       {rows.length === 0 ? <p className="muted">조건에 맞는 항목이 없습니다.</p> : null}
+      {attributionsFor(rows).map((a) => <p key={a} className="muted">출처: {a}</p>)}
     </div>
   );
 }

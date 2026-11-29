@@ -124,7 +124,7 @@ def test_fetch_limits(monkeypatch):
 
 def test_parse_enabled():
     assert o.parse_enabled("") == [] and o.parse_enabled("none") == []
-    assert o.parse_enabled("all") == list(o.CATALOG)
+    assert o.parse_enabled("all") == ["kubernetes", "rocky"]  # terms-cleared only
     assert o.parse_enabled("Ubuntu, rhel") == ["ubuntu", "rhel"]
     with pytest.raises(ValueError):
         o.parse_enabled("ubuntu,debian")

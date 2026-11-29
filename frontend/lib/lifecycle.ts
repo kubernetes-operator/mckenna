@@ -92,3 +92,13 @@ export function formatEndDate(r: Pick<LifeRow, "end_date" | "precision">): strin
   if (r.precision === "year") return r.end_date.slice(0, 4);
   return r.end_date;
 }
+
+// License attribution for openly licensed official sources (terms review 2026-11-29, docs/13).
+export const sourceAttributions: Record<string, string> = {
+  kubernetes: "Kubernetes 릴리스 정보 © The Kubernetes Authors, CC BY 4.0",
+  rocky: "Rocky Linux 릴리스 정보 © Rocky Enterprise Software Foundation, CC BY-SA 4.0",
+};
+
+export function attributionsFor(rows: Pick<LifeRow, "product_slug">[]): string[] {
+  return [...new Set(rows.map((r) => r.product_slug))].sort().flatMap((s) => (sourceAttributions[s] ? [sourceAttributions[s]] : []));
+}

@@ -107,11 +107,17 @@
 - 실제 공식 사이트 확인(2026-11-29, 임시 DB, 실행 후 삭제): 5개 출처 모두 성공, **85건 저장**(Kubernetes 36, Ubuntu 22, RHEL 9, Rocky 6, Windows 12), 2.6초. 재실행 시 85건 모두 `unchanged`. 기존에 알려진 날짜와 대조(예: WS2012 연장 종료 2023-10-10, K8s 1.28 EOL 2024-10-22, Ubuntu 20.04 표준 지원 2025-05) 일치.
 - 테스트(실제 실행): `pytest -q` **201 passed, 6 skipped**(신규 26건; skip 5건은 실제 사이트 opt-in 테스트이며 별도로 `MAKENNA_LIVE_SOURCES=1` 실행 **5 passed**), `tsc` 통과, `vitest` **27 passed**, 브라우저 E2E **18/18**. 테스트용 샘플 페이지는 구조만 흉내 낸 가상 값(9.x, 2099)이다.
 
+### EOS 출처 이용약관 검토 반영 (2026-11-29, 브랜치 `feature/eos-terms`)
+- 사용자 결정: RHEL 7 제외. 이용약관 검토 요청에 따라 5개 출처 약관 원문 확인(`docs/13` 표).
+- 결과: Kubernetes·Rocky는 공개 라이선스(CC BY / CC BY-SA)로 기본 사용. Ubuntu·Windows Server는 비상업 한정 문구로 법무 확인 전 기본 꺼짐. RHEL은 Red Hat 약관 4(e)의 자동 수집 금지와 충돌해 기본 꺼짐.
+- 코드: `all` = 약관 확인 출처만, 제한 출처는 이름으로 직접 지정해야 켜짐. 비공개 라이선스 출처는 원본 사본 미보관(hash·URL·시각만). 공개 EOS 화면에 CC 출처 표시. `init_env` 기본값 `kubernetes,rocky`.
+- 테스트(실제 실행): `pytest -q` **202 passed, 6 skipped**, `tsc` 통과, `vitest` **28 passed**.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
 3. ~~발행 템플릿 brand 블록 및 A4 1장 검사~~ → 렌더러·검사 구현 완료. 실제 리포트 본문·PDF 저장(S3)·발송 worker 연결은 Phase 5/6.
-4. ~~실제 EOS 출처 adapter~~ → Kubernetes·Ubuntu·RHEL·Rocky·Windows Server 구현(위). 남은 누락: RHEL 7 이하, Ubuntu 과거 interim, Windows Annual Channel/ESU — 공식 출처가 확인되면 추가. 이용약관은 robots.txt 허용만 확인했고 별도 약관 검토는 담당자 확인 필요.
+4. ~~실제 EOS 출처 adapter~~ → Kubernetes·Ubuntu·RHEL·Rocky·Windows Server 구현(위). RHEL 7은 사용자 결정으로 제외. 약관 검토 완료(docs/13): Ubuntu·Windows Server·RHEL 사용 여부는 법무 확인 필요(기본 꺼짐).
 5. 실제 MTA 연동: 발신 도메인, relay host, SPF/DKIM/DMARC, 승인된 테스트 수신자 미정 → 별도 승인 후 Phase 7에서 검증.
 6. 환경 변수 전체 구성은 `scripts/init_env.py`(`--template`)로 제공. `.env.example`은 조직 규칙상 에이전트가 수정하지 않음(필요하면 담당자가 `--template` 출력으로 갱신).
 7. ~~경로 철자 차이~~ → 2026-11-29 `/ai/mckenna`로 통일(해결).
