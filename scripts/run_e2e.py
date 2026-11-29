@@ -80,9 +80,10 @@ def main() -> int:
     out.mkdir(parents=True, exist_ok=True)
     api_port, web_port = free_port(), free_port()
     db_url = f"sqlite:///{work / 'e2e.db'}"
-    user, pw = "e2e.admin", secrets.token_urlsafe(18)
+    # first-login flow: temporary password flagged must_change, then changed in the UI
+    user, pw, new_pw = "e2e.admin", secrets.token_urlsafe(6), "E2e-" + secrets.token_urlsafe(18)
     users = work / "users"
-    users.write_text(f"{user}:admin:{hash_password(pw)}\n")
+    users.write_text(f"{user}:admin:{hash_password(pw, initial=True)}:must_change\n")
     users.chmod(0o600)
     env = {**os.environ, "DATABASE_URL": db_url, "MAKENNA_USERS_FILE": str(users),
            "MAKENNA_SESSION_SECRET": secrets.token_hex(32), "MAIL_UNSUBSCRIBE_SECRET": secrets.token_hex(32),
@@ -104,7 +105,8 @@ def main() -> int:
         wait_http(f"http://127.0.0.1:{web_port}/login")
         r = subprocess.run(["node", str(ROOT / "scripts/e2e_admin.mjs")], cwd=ROOT,
                            env={**os.environ, "E2E_APP": f"http://127.0.0.1:{web_port}", "E2E_CHROME": chrome,
-                                "E2E_USER": user, "E2E_PASS": pw, "E2E_OUT": str(out)}, timeout=300)
+                                "E2E_USER": user, "E2E_PASS": pw, "E2E_NEWPASS": new_pw,
+                                "E2E_OUT": str(out)}, timeout=300)
         print(f"screenshots/results: {out}")
         return r.returncode
     finally:

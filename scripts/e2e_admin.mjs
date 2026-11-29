@@ -1,12 +1,12 @@
 // Logged-in admin E2E over the Chrome DevTools Protocol (no extra npm deps; Node >= 22 WebSocket).
 // Driven by scripts/run_e2e.py, which provides a throwaway API/DB/account. Never use real accounts.
-// Env: E2E_APP, E2E_CHROME, E2E_USER, E2E_PASS, E2E_OUT
+// Env: E2E_APP, E2E_CHROME, E2E_USER, E2E_PASS (temporary, must_change), E2E_NEWPASS, E2E_OUT
 import { spawn } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-const { E2E_APP: APP, E2E_CHROME: CHROME, E2E_USER: USER, E2E_PASS: PASS, E2E_OUT: OUT } = process.env;
+const { E2E_APP: APP, E2E_CHROME: CHROME, E2E_USER: USER, E2E_PASS: PASS, E2E_NEWPASS: NEWPASS, E2E_OUT: OUT } = process.env;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const results = [];
 const check = (name, ok, detail = "") => { results.push({ name, ok: !!ok, detail }); console.log(`${ok ? "PASS" : "FAIL"} ${name}${detail ? ` — ${detail}` : ""}`); };
@@ -67,7 +67,17 @@ async function main() {
   await click("로그인");
   check("잘못된 비밀번호 안내", await waitFor(async () => (await text()).includes("아이디 또는 비밀번호가 올바르지 않습니다")));
   await fill("#password", PASS); await click("로그인");
-  check("로그인 후 원래 화면으로 이동", await waitFor(async () => (await url()) === "/admin/branding"), await url());
+  // first login with the temporary password: forced to the password page, other menus blocked
+  check("최초 로그인 → 비밀번호 변경 화면 강제", await waitFor(async () => (await url()) === "/admin/password"), await url());
+  await goto("/admin/branding");
+  check("변경 전 다른 메뉴 접근 시 다시 변경 화면", await waitFor(async () => (await url()) === "/admin/password"), await url());
+  await waitFor(async () => !!(await evaluate("!!document.querySelector('#newPassword')")));
+  await shot("01b-password");
+  await fill("#currentPassword", PASS); await fill("#newPassword", NEWPASS); await fill("#confirmPassword", NEWPASS);
+  await click("변경 저장");
+  check("비밀번호 변경 후 대시보드 이동", await waitFor(async () => (await url()) === "/admin/dashboard"), await url());
+  await goto("/admin/branding");
+  check("변경 후 관리자 메뉴 사용 가능", await waitFor(async () => (await url()) === "/admin/branding"), await url());
   check("헤더에 사용자·로그아웃 표시", await waitFor(async () => (await text()).includes(`${USER} · admin`) && (await text()).includes("로그아웃")));
   check("세션 쿠키는 스크립트로 읽을 수 없음", !(await evaluate("document.cookie")).includes("makenna_session"));
 

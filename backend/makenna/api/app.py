@@ -27,7 +27,7 @@ from ..mail import sendmail_check as smc
 from ..mail.message import MailValidationError, RenderedMail, build_message, normalize_email
 from ..mail.transports import MockTransport, RealMailNotAllowed, build_transport
 from .. import auth_file as af
-from .auth import Principal, require, session_principal
+from .auth import Principal, current_principal, require, session_principal
 from .ratelimit import ClientIpResolver, RateLimitMiddleware, SlidingWindowLimiter
 
 MAX_UPLOAD = br.MAX_LOGO_BYTES + 1
@@ -93,6 +93,11 @@ class ApproveIn(BaseModel):
 
 class RetryIn(BaseModel):
     confirm_unknown: bool = False
+
+
+class PasswordChangeIn(BaseModel):
+    current_password: str = Field(min_length=1, max_length=1024)
+    new_password: str = Field(min_length=1, max_length=1024)
 
 
 class JobIn(BaseModel):
@@ -502,7 +507,35 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         value, csrf = codec.issue(user)
         _set_cookies(response, value, csrf, codec.ttl)
         s.add(AuditLog(actor=user.username, action="auth.login", target="session", meta={}))
-        return {"subject": user.username, "role": user.role}
+        return {"subject": user.username, "role": user.role, "must_change": user.must_change}
+
+    @app.post("/api/v1/auth/password")
+    def change_password(body: PasswordChangeIn, request: Request, response: Response, s: Session = Depends(db)):
+        p = session_principal(request)  # CSRF enforced; bearer principals have no file password
+        if p is None:
+            raise HTTPException(401, "authentication required")
+        codec: af.SessionCodec = app.state.session_codec
+        store: af.UserStore = app.state.user_store
+        throttle: af.LoginThrottle = app.state.login_throttle
+        keys = [f"u:{p.subject}"]
+        if throttle.blocked(keys):
+            raise HTTPException(429, "too many failed attempts; try again later")
+        if store.authenticate(p.subject, body.current_password) is None:
+            throttle.fail(keys)
+            raise HTTPException(400, {"problems": ["현재 비밀번호가 올바르지 않습니다."]})
+        problems = af.password_problems(p.subject, body.new_password, body.current_password)
+        if problems:
+            raise HTTPException(400, {"problems": problems})
+        try:
+            user = store.set_password(p.subject, body.new_password)
+        except (af.UsersFileError, OSError):
+            raise HTTPException(503, "users file could not be updated (check file/directory permissions)")
+        throttle.reset(f"u:{p.subject}")
+        value, csrf = codec.issue(user)  # old sessions (old fingerprint) are revoked
+        _set_cookies(response, value, csrf, codec.ttl)
+        s.add(AuditLog(actor=p.subject, action="auth.password_changed", target="session",
+                       meta={"was_initial": p.must_change}))
+        return {"changed": True}
 
     @app.post("/api/v1/auth/logout")
     def logout(request: Request, response: Response, s: Session = Depends(db)):
@@ -515,8 +548,8 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         return {"logged_out": True}
 
     @app.get("/api/v1/auth/me")
-    def me(p: Principal = Depends(require("viewer"))):
-        return {"subject": p.subject, "role": p.role}
+    def me(p: Principal = Depends(current_principal)):  # reachable while must_change is set
+        return {"subject": p.subject, "role": p.role, "must_change": p.must_change}
 
     @app.get("/healthz")
     def health():

@@ -20,9 +20,9 @@ function LoginForm() {
     setBusy(true);
     setError(null);
     try {
-      await api("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
+      const r = await api<{ must_change?: boolean }>("/api/v1/auth/login", { method: "POST", body: JSON.stringify({ username, password }) });
       setPassword("");
-      router.replace(next);
+      router.replace(r.must_change ? "/admin/password" : next);
     } catch (err) {
       setError(err instanceof ApiError && err.status === 401 ? "아이디 또는 비밀번호가 올바르지 않습니다." : errorText(err));
     } finally {

@@ -2,10 +2,16 @@
 
 Users file (path from MAKENNA_USERS_FILE), one account per line, `#` comments allowed:
 
-    username:role:scrypt$<log2n>$<r>$<p>$<salt_b64>$<hash_b64>
+    username:role:scrypt$<log2n>$<r>$<p>$<salt_b64>$<hash_b64>[:must_change]
 
-The operator creates this file and the hashes with `python -m makenna.auth_file hash`.
-This module never creates accounts or stores plaintext passwords.
+The operator creates the file (`python -m makenna.auth_file init-admin <path>` for the first
+admin, `hash` for further lines). The password is always typed by the operator on the TTY;
+this module never ships a default password and never stores plaintext.
+
+`must_change` (user decision 2026-11-29: the operator sets a simple initial admin password and
+changes it on first login): such an account can only call /auth/me, /auth/logout and
+/auth/password until the password is changed. The change rewrites the users file atomically
+(the API process needs write access to the file's directory).
 
 Sessions are stateless HMAC-signed cookies (secret from MAKENNA_SESSION_SECRET, >= 32 bytes).
 Each request re-reads the user from the file, so deleting a user, changing the role, or
@@ -30,6 +36,10 @@ USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{0,63}$")
 SCRYPT_LOG2N, SCRYPT_R, SCRYPT_P = 15, 8, 1
 MAX_PASSWORD = 1024
 MIN_PASSWORD = 12
+MIN_INITIAL_PASSWORD = 8  # only for accounts flagged must_change
+FLAGS = ("must_change",)
+WEAK_PASSWORDS = {"password", "password1", "password123", "passw0rd", "12345678", "123456789", "1234567890",
+                  "qwerty123", "admin123", "administrator", "changeme", "letmein", "welcome1"}
 MIN_SECRET_BYTES = 32
 
 
@@ -50,9 +60,11 @@ def _scrypt(password: str, salt: bytes, log2n: int, r: int, p: int) -> bytes:
                           maxmem=256 * 1024 * 1024)
 
 
-def hash_password(password: str) -> str:
-    if not (MIN_PASSWORD <= len(password) <= MAX_PASSWORD):
-        raise ValueError(f"password length must be {MIN_PASSWORD}..{MAX_PASSWORD}")
+def hash_password(password: str, *, initial: bool = False) -> str:
+    """Hash a password. `initial=True` (must_change accounts) allows a shorter temporary password."""
+    lo = MIN_INITIAL_PASSWORD if initial else MIN_PASSWORD
+    if not (lo <= len(password) <= MAX_PASSWORD):
+        raise ValueError(f"password length must be {lo}..{MAX_PASSWORD}")
     salt = secrets.token_bytes(16)
     dk = _scrypt(password, salt, SCRYPT_LOG2N, SCRYPT_R, SCRYPT_P)
     return f"scrypt${SCRYPT_LOG2N}${SCRYPT_R}${SCRYPT_P}${_b64e(salt)}${_b64e(dk)}"
@@ -77,6 +89,10 @@ class FileUser:
     username: str
     role: str
     password_hash: str
+    must_change: bool = False
+
+    def line(self) -> str:
+        return f"{self.username}:{self.role}:{self.password_hash}" + (":must_change" if self.must_change else "")
 
     @property
     def fingerprint(self) -> str:
@@ -90,9 +106,12 @@ def parse_users(text: str) -> dict[str, FileUser]:
         if not line or line.startswith("#"):
             continue
         parts = line.split(":")
-        if len(parts) != 3:
-            raise UsersFileError(f"line {lineno}: expected username:role:hash")
-        name, role, h = parts
+        if len(parts) not in (3, 4):
+            raise UsersFileError(f"line {lineno}: expected username:role:hash[:must_change]")
+        name, role, h = parts[:3]
+        flag = parts[3] if len(parts) == 4 else ""
+        if flag and flag not in FLAGS:
+            raise UsersFileError(f"line {lineno}: unknown flag")
         if not USERNAME_RE.match(name):
             raise UsersFileError(f"line {lineno}: invalid username")
         if role not in ROLES:
@@ -101,7 +120,7 @@ def parse_users(text: str) -> dict[str, FileUser]:
             raise UsersFileError(f"line {lineno}: unsupported hash format")
         if name in users:
             raise UsersFileError(f"line {lineno}: duplicate username")
-        users[name] = FileUser(name, role, h)
+        users[name] = FileUser(name, role, h, flag == "must_change")
     return users
 
 
@@ -144,6 +163,74 @@ class UserStore:
         user = self.get(username)
         ok = _check_hash(password, user.password_hash if user else _DUMMY_HASH)  # equal work for unknown users
         return user if (user and ok) else None
+
+
+    def set_password(self, username: str, new_password: str) -> FileUser:
+        """Replace one user's hash (clearing must_change) by atomically rewriting the file.
+
+        Comments and other lines are kept verbatim. Single API process: the in-process lock plus
+        re-reading right before the write is the concurrency control (see docs/10-file-login.md).
+        """
+        if self.path is None:
+            raise UsersFileError("MAKENNA_USERS_FILE not set")
+        new_hash = hash_password(new_password)
+        with self._lock:
+            text = self.path.read_text(encoding="utf-8")
+            users = parse_users(text)
+            if username not in users:
+                raise UsersFileError("user not found")
+            updated = FileUser(username, users[username].role, new_hash, False)
+            out = []
+            for raw in text.splitlines():
+                line = raw.strip()
+                if line and not line.startswith("#") and line.split(":", 1)[0] == username:
+                    out.append(updated.line())
+                else:
+                    out.append(raw)
+            write_users_file(self.path, "\n".join(out) + "\n", replace=True)
+            self._sig = None  # force reload
+        return updated
+
+
+def password_problems(username: str, new: str, current: str | None = None) -> list[str]:
+    """Policy for a password chosen by the user (Korean messages shown in the UI)."""
+    problems = []
+    if len(new) < MIN_PASSWORD:
+        problems.append(f"비밀번호는 {MIN_PASSWORD}자 이상이어야 합니다.")
+    if len(new) > MAX_PASSWORD:
+        problems.append("비밀번호가 너무 깁니다.")
+    if current is not None and hmac.compare_digest(new.encode(), current.encode()):
+        problems.append("현재 비밀번호와 다른 비밀번호를 사용해야 합니다.")
+    low = new.lower()
+    if low in WEAK_PASSWORDS or username.lower() in low or len(set(new)) < 4:
+        problems.append("추측하기 쉬운 비밀번호입니다(아이디 포함, 흔한 단어, 같은 문자 반복).")
+    return problems
+
+
+def write_users_file(path: Path, content: str, *, replace: bool) -> None:
+    """Write with mode 0600. replace=False refuses to overwrite (O_EXCL); True swaps atomically."""
+    path = Path(path)
+    if not replace:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        return
+    tmp = path.with_name(f".{path.name}.{secrets.token_hex(4)}.tmp")
+    try:
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except OSError as e:
+        raise UsersFileError("users file directory is not writable") from e
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(content)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        tmp.unlink(missing_ok=True)
+        raise
 
 
 # ---------------------------------------------------------------- sessions
@@ -230,9 +317,35 @@ def _cli() -> int:
     h = sub.add_parser("hash", help="hash a password and print 'username:role:hash'")
     h.add_argument("username")
     h.add_argument("role", choices=ROLES)
+    h.add_argument("--must-change", action="store_true", help="force a password change on first login")
+    i = sub.add_parser("init-admin", help="create a NEW users file with one admin that must change its password")
+    i.add_argument("path")
+    i.add_argument("--username", default="admin")
     c = sub.add_parser("check", help="validate a users file (prints usernames/roles, never hashes)")
     c.add_argument("path")
     a = ap.parse_args()
+    if a.cmd == "init-admin":
+        path = Path(a.path)
+        if not USERNAME_RE.match(a.username):
+            print("invalid username (lowercase letters, digits, . _ -)", file=sys.stderr)
+            return 2
+        if path.exists():
+            print(f"{path} already exists; not overwriting (add users with the 'hash' command)", file=sys.stderr)
+            return 2
+        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        pw = getpass.getpass(f"initial password for {a.username} (min {MIN_INITIAL_PASSWORD}, changed on first login): ")
+        if pw != getpass.getpass("again: "):
+            print("passwords do not match", file=sys.stderr)
+            return 2
+        try:
+            user = FileUser(a.username, "admin", hash_password(pw, initial=True), True)
+            write_users_file(path, "# Makenna users file (see docs/10-file-login.md)\n" + user.line() + "\n",
+                             replace=False)
+        except (ValueError, OSError) as e:
+            print(str(e), file=sys.stderr)
+            return 2
+        print(f"created {path} (mode 600): {a.username} / admin / must change password on first login")
+        return 0
     if a.cmd == "hash":
         if not USERNAME_RE.match(a.username):
             print("invalid username (lowercase letters, digits, . _ -)", file=sys.stderr)
@@ -242,7 +355,8 @@ def _cli() -> int:
             print("passwords do not match", file=sys.stderr)
             return 2
         try:
-            print(f"{a.username}:{a.role}:{hash_password(pw)}")
+            u = FileUser(a.username, a.role, hash_password(pw, initial=a.must_change), a.must_change)
+            print(u.line())
         except ValueError as e:
             print(str(e), file=sys.stderr)
             return 2
@@ -253,7 +367,7 @@ def _cli() -> int:
         print(store.error, file=sys.stderr)
         return 1
     for u in users.values():
-        print(f"{u.username}\t{u.role}")
+        print(f"{u.username}\t{u.role}" + ("\tmust_change" if u.must_change else ""))
     return 0
 
 
