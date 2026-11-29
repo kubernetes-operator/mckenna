@@ -121,6 +121,42 @@ class InMemoryObjectStore(ObjectStore):
         return self.objects[key][0]
 
 
+class FileObjectStore(ObjectStore):
+    """Local-directory object store (MAKENNA_OBJECT_DIR) until S3 is configured.
+
+    Without it the API used an in-memory store, so uploaded logos and source snapshots were lost
+    on restart. Keys are restricted to [A-Za-z0-9._/-] without '..' (no path traversal).
+    """
+    _KEY = __import__("re").compile(r"^[A-Za-z0-9][A-Za-z0-9._/-]{0,255}$")
+
+    def __init__(self, root: str) -> None:
+        import os
+        from pathlib import Path
+        self.root = Path(root).resolve()
+        self.root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._os = os
+
+    def _path(self, key: str):
+        if not self._KEY.match(key) or ".." in key.split("/") or "//" in key:
+            raise ValueError("invalid object key")
+        p = (self.root / key).resolve()
+        if self.root not in p.parents:
+            raise ValueError("invalid object key")
+        return p
+
+    def put(self, key: str, data: bytes, content_type: str) -> None:
+        p = self._path(key)
+        p.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        tmp = p.with_name(f".{p.name}.{uuid.uuid4().hex[:8]}.tmp")
+        fd = self._os.open(tmp, self._os.O_WRONLY | self._os.O_CREAT | self._os.O_EXCL, 0o600)
+        with self._os.fdopen(fd, "wb") as f:
+            f.write(data)
+        self._os.replace(tmp, p)
+
+    def get(self, key: str) -> bytes:
+        return self._path(key).read_bytes()
+
+
 def _settings(session: Session) -> BrandingSettings:
     row = session.get(BrandingSettings, 1)
     if row is None:

@@ -36,3 +36,11 @@
 - `must_change` 계정은 비밀번호를 바꾸기 전까지 인증 API 외 전부 403(서버 강제). 화면은 비밀번호 변경 페이지로 강제 이동.
 - 비밀번호 변경은 API가 계정 파일을 원자적으로 다시 씀(파일 로그인 유지, 단일 API 프로세스 기준). 새 비밀번호 12자 이상·흔한 비밀번호 금지.
 - 환경 변수: `scripts/init_env.py`가 기본 구성(SQLite, 메일 OFF·mock, 자동 공개 OFF)과 무작위 비밀값으로 `.env`(600)를 생성. 운영자가 직접 실행하며 값은 출력하지 않음. `.env.example`은 변경하지 않음(`--template`로 같은 내용 확인 가능).
+
+## 2026-11-29 EOS 공식 출처
+- 사용자 결정: EOS 공식 출처는 각 OS와 Kubernetes의 공식 페이지. 대상은 `config/sources.yaml`의 lifecycle 항목인 Kubernetes, Ubuntu, RHEL, Rocky Linux, Windows Server.
+- RHEL은 공식 lifecycle 페이지가 화면 생성에 쓰는 Red Hat 공식 API(JSON)를 사용한다. Rocky의 기존 wiki 주소는 404여서 docs.rockylinux.org/releases로 바꿨다.
+- 단계 대응: 일반 지원 종료=`general`, 보안 유지보수 종료=`security`, 유료/추가 연장=`extended`(edition에 Ubuntu Pro·ELS add-on 등 표기), 프로젝트 지원 종료=`eol`. 공급사 원래 명칭은 `support_conditions`에 그대로 둔다.
+- 월 단위 공식 날짜는 그 달 마지막 날 + `precision=month`로 저장하고 화면에는 월까지만 표시한다.
+- 공식 출처에 없는 버전(RHEL 7, 과거 Ubuntu interim)은 만들지 않고 매 실행 보고서에 누락으로 남긴다.
+- 업로드 로고와 원본 스냅샷이 재시작하면 사라지던 문제(메모리 저장소) → `MAKENNA_OBJECT_DIR` 로컬 저장소 추가(S3 연결 전까지).

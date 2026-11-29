@@ -34,6 +34,7 @@ export interface LifeRow {
   edition: string | null;
   distribution: string | null;
   end_date: string | null;
+  precision?: string;
   status: string;
   date_kind: string;
   provenance: string;
@@ -81,4 +82,13 @@ export function safeEvidenceUrl(u: string | null): string | null {
   } catch {
     return null;
   }
+}
+
+// Month-precision vendor dates (e.g. Ubuntu "May 2029") are stored as the month's last day;
+// show only what the source published.
+export function formatEndDate(r: Pick<LifeRow, "end_date" | "precision">): string {
+  if (!r.end_date) return "—";
+  if (r.precision === "month") return r.end_date.slice(0, 7);
+  if (r.precision === "year") return r.end_date.slice(0, 4);
+  return r.end_date;
 }
