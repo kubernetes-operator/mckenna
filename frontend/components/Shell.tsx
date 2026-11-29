@@ -16,7 +16,7 @@ export function Heading({ title, sub }: { title: string; sub: string }) {
   );
 }
 
-interface Me { subject: string; role: string }
+interface Me { subject: string; role: string; must_change?: boolean }
 
 function Header({ admin, user }: { admin: boolean; user?: Me | null }) {
   const router = useRouter();
@@ -49,6 +49,7 @@ function Header({ admin, user }: { admin: boolean; user?: Me | null }) {
         {admin && user ? (
           <>
             <span className="muted">{user.subject} · {user.role}</span>
+            <button onClick={() => router.push("/admin/password")}>비밀번호 변경</button>
             <button onClick={logout}>로그아웃</button>
           </>
         ) : null}
@@ -67,12 +68,18 @@ export function PublicShell({ children }: { children: ReactNode }) {
   );
 }
 
+export const PASSWORD_PATH = "/admin/password";
+
 export function AdminShell({ children }: { children: ReactNode }) {
   const router = useRouter();
   const path = usePathname() ?? "";
   const [user, setUser] = useState<Me | null>(null);
   useEffect(() => {
-    api<Me>("/api/v1/auth/me").then(setUser).catch((e) => {
+    api<Me>("/api/v1/auth/me").then((me) => {
+      setUser(me);
+      // first login with the operator's temporary password: nothing else is reachable until changed
+      if (me.must_change && path !== PASSWORD_PATH) router.replace(PASSWORD_PATH);
+    }).catch((e) => {
       if (e instanceof ApiError && e.status === 401) router.replace(`/login?next=${encodeURIComponent(path)}`);
     });
   }, [path, router]);

@@ -20,6 +20,7 @@ from ..auth_file import CSRF_HEADER, SESSION_COOKIE, SessionCodec, UserStore
 
 ROLE_RANK = {"viewer": 0, "editor": 1, "publisher": 2, "admin": 3}
 SAFE_METHODS = {"GET", "HEAD", "OPTIONS"}
+PASSWORD_CHANGE_REQUIRED = "password change required"
 
 
 @dataclass(frozen=True)
@@ -27,6 +28,7 @@ class Principal:
     subject: str
     role: str
     via: str = "bearer"
+    must_change: bool = False  # file-login account that must change its password first
 
 
 class TokenVerifier(Protocol):
@@ -54,7 +56,7 @@ def session_principal(request: Request) -> Principal | None:
         sent = request.headers.get(CSRF_HEADER, "")
         if not sent or not hmac.compare_digest(sent, codec.csrf_for(sess["nonce"])):
             raise HTTPException(status.HTTP_403_FORBIDDEN, "CSRF token missing or invalid")
-    return Principal(user.username, user.role, "session")
+    return Principal(user.username, user.role, "session", user.must_change)
 
 
 def current_principal(request: Request) -> Principal:
@@ -73,6 +75,8 @@ def current_principal(request: Request) -> Principal:
 
 def require(role: str) -> Callable[..., Principal]:
     def dep(p: Principal = Depends(current_principal)) -> Principal:
+        if p.must_change:  # only /auth/me, /auth/logout, /auth/password are reachable
+            raise HTTPException(status.HTTP_403_FORBIDDEN, PASSWORD_CHANGE_REQUIRED)
         if ROLE_RANK[p.role] < ROLE_RANK[role]:
             raise HTTPException(status.HTTP_403_FORBIDDEN, f"{role} role required")
         return p

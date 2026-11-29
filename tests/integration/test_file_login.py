@@ -114,7 +114,7 @@ def test_not_configured_is_503(tmp_path, monkeypatch):
 def test_login_sets_hardened_cookies_and_audits(client):
     c, engine, _ = client
     r = login(c)
-    assert r.status_code == 200 and r.json() == {"subject": "kim.admin", "role": "admin"}
+    assert r.status_code == 200 and r.json() == {"subject": "kim.admin", "role": "admin", "must_change": False}
     sc = [h for k, h in r.headers.multi_items() if k == "set-cookie"]
     sess = next(h for h in sc if h.startswith(af.SESSION_COOKIE))
     tok = next(h for h in sc if h.startswith(af.CSRF_COOKIE))
@@ -223,3 +223,124 @@ def test_cli_check_never_prints_hashes(tmp_path, hashes, capsys):
         sys.argv = argv
     out = capsys.readouterr().out
     assert "kim.admin\tadmin" in out and "scrypt" not in out
+
+
+# ------------------------------------------------------------------ first-login password change
+INITIAL = "initial-" + secrets.token_hex(2)  # runtime throwaway, short like an operator's temp password
+
+
+def _bump(path):
+    st = path.stat()
+    os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000))
+
+
+@pytest.fixture()
+def first_login(client, hashes):
+    c, engine, users = client
+    u = af.FileUser("admin", "admin", af.hash_password(INITIAL, initial=True), True)
+    users.write_text(f"# keep me\n{u.line()}\nlee:viewer:{hashes['viewer']}\n")
+    os.chmod(users, 0o600)
+    _bump(users)
+    return c, engine, users
+
+
+def test_parse_must_change_flag_and_reject_unknown_flag():
+    h = af.hash_password("x" * 12)
+    assert af.parse_users(f"a:admin:{h}:must_change")["a"].must_change
+    assert not af.parse_users(f"a:admin:{h}")["a"].must_change
+    with pytest.raises(af.UsersFileError):
+        af.parse_users(f"a:admin:{h}:sudo")
+
+
+def test_initial_password_length_rules():
+    af.hash_password("x" * 8, initial=True)
+    with pytest.raises(ValueError):
+        af.hash_password("x" * 8)  # normal accounts still need 12+
+    with pytest.raises(ValueError):
+        af.hash_password("x" * 7, initial=True)
+
+
+def test_must_change_blocks_everything_but_auth(first_login):
+    c, *_ = first_login
+    r = login(c, "admin", INITIAL)
+    assert r.status_code == 200 and r.json()["must_change"] is True
+    assert c.get("/api/v1/auth/me").json()["must_change"] is True
+    r = c.get("/api/v1/admin/branding")
+    assert r.status_code == 403 and r.json()["detail"] == "password change required"
+
+
+def test_password_change_flow(first_login):
+    c, engine, users = first_login
+    login(c, "admin", INITIAL)
+    old_cookie = c.cookies.get(af.SESSION_COOKIE)
+    body = {"current_password": INITIAL, "new_password": "Correct-Horse-" + secrets.token_hex(4)}
+    assert c.post("/api/v1/auth/password", json=body).status_code == 403  # CSRF required
+    r = c.post("/api/v1/auth/password", json=body, headers=csrf(c))
+    assert r.status_code == 200, r.text
+    # new session cookie issued, flag cleared, admin APIs reachable
+    assert c.get("/api/v1/auth/me").json()["must_change"] is False
+    assert c.get("/api/v1/admin/branding").status_code == 200
+    # file rewritten atomically: comments/other users kept, mode 600, flag gone, no plaintext
+    text = users.read_text()
+    assert text.startswith("# keep me\n") and "lee:viewer:" in text
+    assert "must_change" not in text and body["new_password"] not in text
+    assert (users.stat().st_mode & 0o777) == 0o600
+    # the old session (old fingerprint) is revoked; old password no longer works
+    c2 = TestClient(c.app, base_url="https://testserver")
+    c2.cookies.set(af.SESSION_COOKIE, old_cookie)
+    assert c2.get("/api/v1/auth/me").status_code == 401
+    assert login(c2, "admin", INITIAL).status_code == 401
+    assert login(c2, "admin", body["new_password"]).status_code == 200
+    with Session(engine) as s:
+        assert s.scalars(select(AuditLog).where(AuditLog.action == "auth.password_changed")).first() is not None
+
+
+@pytest.mark.parametrize("new, msg", [
+    ("short", "12자 이상"),
+    ("password123", "12자 이상"),
+    ("admin-admin-admin", "추측하기 쉬운"),
+    ("aaaaaaaaaaaaaaa", "추측하기 쉬운"),
+])
+def test_password_policy(first_login, new, msg):
+    c, *_ = first_login
+    login(c, "admin", INITIAL)
+    r = c.post("/api/v1/auth/password", json={"current_password": INITIAL, "new_password": new}, headers=csrf(c))
+    assert r.status_code == 400 and any(msg in p for p in r.json()["detail"]["problems"])
+
+
+def test_password_change_wrong_current_is_throttled(first_login):
+    c, *_ = first_login
+    login(c, "admin", INITIAL)
+    bad = {"current_password": "nope-nope-nope", "new_password": "Correct-Horse-Battery-9"}
+    for _ in range(5):
+        assert c.post("/api/v1/auth/password", json=bad, headers=csrf(c)).status_code == 400
+    assert c.post("/api/v1/auth/password", json=bad, headers=csrf(c)).status_code == 429
+
+
+def test_password_change_unwritable_dir_is_503(first_login, monkeypatch):
+    c, _, users = first_login
+    login(c, "admin", INITIAL)
+    before = users.read_text()
+
+    def deny(*a, **k):  # what os.open raises for a read-only directory (tests may run as root)
+        raise PermissionError(13, "Permission denied")
+    monkeypatch.setattr(af.os, "open", deny)
+    r = c.post("/api/v1/auth/password", headers=csrf(c),
+               json={"current_password": INITIAL, "new_password": "Correct-Horse-Battery-9"})
+    monkeypatch.undo()
+    assert r.status_code == 503 and users.read_text() == before
+    assert not [f for f in users.parent.iterdir() if f.name.endswith(".tmp")]
+
+
+def test_cli_init_admin(tmp_path, monkeypatch, capsys):
+    import getpass
+    import sys
+    p = tmp_path / "sub" / "users"
+    monkeypatch.setattr(getpass, "getpass", lambda prompt="": INITIAL)
+    monkeypatch.setattr(sys, "argv", ["x", "init-admin", str(p)])
+    assert af._cli() == 0
+    assert (p.stat().st_mode & 0o777) == 0o600
+    u = af.UserStore(p).authenticate("admin", INITIAL)
+    assert u and u.role == "admin" and u.must_change
+    assert INITIAL not in p.read_text() and INITIAL not in capsys.readouterr().out
+    assert af._cli() == 2  # never overwrites an existing file
