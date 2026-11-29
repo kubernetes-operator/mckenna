@@ -99,11 +99,19 @@
 - 에이전트는 실제 `.env`·계정 파일을 만들지 않음 → 사용자가 위 두 명령을 직접 실행해야 로그인 가능.
 - 테스트(실제 실행): `pytest -q` **175 passed, 1 skipped**(신규 15건), `tsc` 통과, `vitest` **26 passed**, `next build` 성공, 브라우저 E2E **18/18 통과**(최초 로그인 강제 변경 3건 추가).
 
+### EOS 공식 출처 수집기 (2026-11-29, 브랜치 `feature/eos-official-sources`)
+- 사용자 결정: EOS 공식 출처 = 각 OS·Kubernetes 공식 페이지. 대상: Kubernetes(kubernetes.io/releases), Ubuntu(ubuntu.com/about/release-cycle, 월 단위), RHEL(Red Hat 공식 lifecycle API), Rocky Linux(docs.rockylinux.org/releases — 기존 wiki 주소 404), Windows Server(learn.microsoft.com 버전별 2012~2025). 상세: `docs/13-eos-official-sources.md`.
+- `backend/makenna/lifecycle/official.py`: 허용 호스트·https만·리다이렉트 재검사·20초·5MB·재시도 없음, 페이지 동시 수집, 원본 스냅샷(sha256·수집 시각) 보관 후 레코드와 연결, 구조가 바뀌면 오류로 보고, 공식에 없는 값은 저장하지 않고 누락 보고(RHEL 7, Ubuntu 과거 interim, Windows Annual/ESU).
+- 백필 개선: 어댑터가 담당 제품에만 실행, 일부 출처 실패 시 `partial`, 전부 실패 시 `failed`. 화면은 월 단위 날짜를 `YYYY-MM`으로 표시, CSV에 `precision` 열 추가, 실행 중 버튼 표시.
+- `MAKENNA_OBJECT_DIR` 로컬 저장소: 업로드 로고·원본 스냅샷이 재시작 시 사라지던 문제 해결. `MAKENNA_LIFECYCLE_SOURCES`(init_env 기본 `all`, 코드 기본 꺼짐). 정기 실행 CLI `python -m makenna.lifecycle.official`.
+- 실제 공식 사이트 확인(2026-11-29, 임시 DB, 실행 후 삭제): 5개 출처 모두 성공, **85건 저장**(Kubernetes 36, Ubuntu 22, RHEL 9, Rocky 6, Windows 12), 2.6초. 재실행 시 85건 모두 `unchanged`. 기존에 알려진 날짜와 대조(예: WS2012 연장 종료 2023-10-10, K8s 1.28 EOL 2024-10-22, Ubuntu 20.04 표준 지원 2025-05) 일치.
+- 테스트(실제 실행): `pytest -q` **201 passed, 6 skipped**(신규 26건; skip 5건은 실제 사이트 opt-in 테스트이며 별도로 `MAKENNA_LIVE_SOURCES=1` 실행 **5 passed**), `tsc` 통과, `vitest` **27 passed**, 브라우저 E2E **18/18**. 테스트용 샘플 페이지는 구조만 흉내 낸 가상 값(9.x, 2099)이다.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
 3. ~~발행 템플릿 brand 블록 및 A4 1장 검사~~ → 렌더러·검사 구현 완료. 실제 리포트 본문·PDF 저장(S3)·발송 worker 연결은 Phase 5/6.
-4. 실제 EOS 출처 adapter(공식 lifecycle 표/아카이브 문서) 및 fixture — 출처 URL·이용조건 확인 후 구현. 공식 확인 전 날짜 생성 금지.
+4. ~~실제 EOS 출처 adapter~~ → Kubernetes·Ubuntu·RHEL·Rocky·Windows Server 구현(위). 남은 누락: RHEL 7 이하, Ubuntu 과거 interim, Windows Annual Channel/ESU — 공식 출처가 확인되면 추가. 이용약관은 robots.txt 허용만 확인했고 별도 약관 검토는 담당자 확인 필요.
 5. 실제 MTA 연동: 발신 도메인, relay host, SPF/DKIM/DMARC, 승인된 테스트 수신자 미정 → 별도 승인 후 Phase 7에서 검증.
 6. 환경 변수 전체 구성은 `scripts/init_env.py`(`--template`)로 제공. `.env.example`은 조직 규칙상 에이전트가 수정하지 않음(필요하면 담당자가 `--template` 출력으로 갱신).
 7. ~~경로 철자 차이~~ → 2026-11-29 `/ai/mckenna`로 통일(해결).

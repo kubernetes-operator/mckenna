@@ -113,3 +113,12 @@ describe("mail helpers", () => {
     expect(consentLabel.pending).toBe("동의 대기");
   });
 });
+
+describe("formatEndDate", () => {
+  it("shows only the published precision", async () => {
+    const { formatEndDate } = await import("@/lib/lifecycle");
+    expect(formatEndDate({ end_date: "2099-05-31", precision: "month" })).toBe("2099-05");
+    expect(formatEndDate({ end_date: "2099-05-31", precision: "day" })).toBe("2099-05-31");
+    expect(formatEndDate({ end_date: null, precision: "day" })).toBe("—");
+  });
+});

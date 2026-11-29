@@ -186,11 +186,18 @@ def run_backfill(session: Session, *, adapters: list[LifecycleAdapter], products
         products = list(session.scalars(select(Product.slug).where(Product.enabled.is_(True)).order_by(Product.slug)))
     if not products:
         cov.gaps.append({"reason": "no products selected or enabled"})
-    if not adapters:  # never report success when no official source was consulted
-        for slug in products:
-            cov.gaps.append({"product": slug, "reason": "no official source adapter configured"})
+    def serves(ad, slug: str) -> bool:  # adapters may declare the products they cover
+        return getattr(ad, "products", None) is None or slug in ad.products
+
+    uncovered = [slug for slug in products if not any(serves(ad, slug) for ad in adapters)]
+    for slug in uncovered:  # never report success when no official source was consulted
+        cov.gaps.append({"product": slug, "reason": "no official source adapter configured"})
     for slug in products:
         for ad in adapters:
+            if not serves(ad, slug):
+                continue
+            for note in getattr(ad, "known_gaps", []):
+                cov.gaps.append({"product": slug, "source": ad.name, "reason": note})
             stat = {"added": 0, "revised": 0, "unchanged": 0, "rejected": 0, "error": None}
             try:
                 for obs in ad.observations(slug, rs, re_):
@@ -212,10 +219,13 @@ def run_backfill(session: Session, *, adapters: list[LifecycleAdapter], products
             run.records_revised += stat["revised"]
             run.records_unchanged += stat["unchanged"]
     run.source_coverage, run.gaps = cov.per_source, cov.gaps
-    if not adapters or not products:
+    attempted = sum(1 for slug in products for ad in adapters if serves(ad, slug))
+    if not attempted:
         run.status = "partial"  # nothing was verified against an official source
+    elif failures == attempted:
+        run.status = "failed"
     else:
-        run.status = "succeeded" if failures == 0 else ("failed" if failures == len(products) * max(len(adapters), 1) else "partial")
+        run.status = "partial" if (failures or uncovered) else "succeeded"
     run.finished_at = utcnow()
     session.flush()
     return run
@@ -281,7 +291,7 @@ def search(session: Session, query: LifecycleQuery, *, today: date, years: int =
     return dated + undated
 
 
-CSV_COLUMNS = ["product", "branch", "phase", "edition", "distribution", "end_date", "status", "date_kind",
+CSV_COLUMNS = ["product", "branch", "phase", "edition", "distribution", "end_date", "precision", "status", "date_kind",
                "provenance", "support_conditions", "calculation_basis", "source_url", "verified_at"]
 
 

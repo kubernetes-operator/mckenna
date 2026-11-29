@@ -32,6 +32,8 @@ TEMPLATE: list[tuple[str, str, str]] = [
     ("REDIS_URL", "", "작업 큐 연결 전까지 비워 둠"),
     ("AUTO_PUBLISH", "false", "자동 공개 발행 금지(AGENTS.md)"),
     ("EOS_HISTORY_YEARS", "5", ""),
+    ("MAKENNA_LIFECYCLE_SOURCES", "all", "EOS 공식 출처(kubernetes,ubuntu,rhel,rocky,windows-server). 비우면 외부 조회 안 함"),
+    ("MAKENNA_OBJECT_DIR", "<root>/var/objects", "로고·공식 페이지 원본 보관 위치(S3 연결 전)"),
     ("# --- 로그인 (docs/10-file-login.md)", "", ""),
     ("MAKENNA_USERS_FILE", "<root>/secrets/users", "계정 파일. init-admin 명령으로 생성"),
     ("MAKENNA_SESSION_SECRET", "<secret>", "세션 서명 키(32바이트 이상). 바꾸면 전원 로그아웃"),

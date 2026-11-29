@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import {
-  dateKindLabel, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
+  dateKindLabel, formatEndDate, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
   type LifeFilter, type LifeResponse, type LifeRow, type LifeStatus, type LifeSummary,
 } from "@/lib/lifecycle";
 
@@ -36,7 +36,7 @@ export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
                 <td>{r.product}{r.edition ? ` · ${r.edition}` : ""}{r.distribution ? ` · ${r.distribution}` : ""}</td>
                 <td>{r.branch}</td>
                 <td>{phaseLabels[r.phase] ?? r.phase}{r.support_conditions ? <><br /><span className="muted">{r.support_conditions}</span></> : null}</td>
-                <td>{r.end_date ?? "—"}{r.end_date ? <span className="muted"> ({dateKindLabel[r.date_kind] ?? r.date_kind})</span> : null}</td>
+                <td>{formatEndDate(r)}{r.end_date ? <span className="muted"> ({dateKindLabel[r.date_kind] ?? r.date_kind})</span> : null}</td>
                 <td><span className={`tag ${r.status === "expired" ? "urgent" : ""}`}>{rowStatusLabel[r.status] ?? r.status}</span></td>
                 <td>
                   {provenanceLabel[r.provenance] ?? r.provenance}

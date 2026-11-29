@@ -21,6 +21,7 @@ from ..config import Settings
 from ..db.models import (AuditLog, MailCampaign, MailOutbox, Publication, Recipient, RecipientGroup,
                          RecipientGroupMembership)
 from ..lifecycle import history as lh
+from ..lifecycle import official as lo
 from ..mail import outbox as ob
 from ..mail import recipients as rc
 from ..mail import sendmail_check as smc
@@ -124,8 +125,11 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     app.state.client_ip = client_ip
     app.add_middleware(RateLimitMiddleware, limiter=SlidingWindowLimiter(settings.api_rate_per_minute),
                        resolver=client_ip)
-    app.state.store = store or br.InMemoryObjectStore()
-    app.state.lifecycle_adapters = lifecycle_adapters or []
+    app.state.store = store or (br.FileObjectStore(settings.object_dir) if settings.object_dir
+                                else br.InMemoryObjectStore())
+    app.state.lifecycle_adapters = lifecycle_adapters or []  # injected (tests); otherwise official sources
+    app.state.lifecycle_sources = lo.parse_enabled(settings.lifecycle_sources)  # fail fast on typos
+    app.state.lifecycle_fetch = lo.fetch_official
     app.state.settings = settings
     _today = today or (lambda: date.today())
 
@@ -411,7 +415,9 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     @app.post("/api/v1/admin/jobs", status_code=202)
     def create_job(body: JobIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
         try:
-            run = lh.run_backfill(s, adapters=app.state.lifecycle_adapters, products=body.products, today=_today(),
+            adapters = app.state.lifecycle_adapters or lo.build_adapters(
+                s, app.state.lifecycle_sources, app.state.store, app.state.lifecycle_fetch, body.products)
+            run = lh.run_backfill(s, adapters=adapters, products=body.products, today=_today(),
                                   mode=body.mode, triggered_by=p.subject, idempotency_key=body.idempotency_key,
                                   years=settings.eos_history_years, range_start=body.range_start,
                                   range_end=body.range_end)

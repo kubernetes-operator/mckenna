@@ -1,0 +1,10 @@
+{"data":[{"name":"Red Hat Enterprise Linux","versions":[
+ {"name":"99","phases":[
+  {"name":"General availability","end_date":"2090-05-20T00:00:00.000Z","end_date_format":"date"},
+  {"name":"Full support","end_date":"2095-05-31T00:00:00.000Z","end_date_format":"date"},
+  {"name":"Maintenance support","end_date":"2099-05-31T00:00:00.000Z","end_date_format":"date"},
+  {"name":"Extended life cycle support (ELS) add-on","end_date":"2099-12-31T00:00:00.000Z","end_date_format":"date"},
+  {"name":"Extended life phase","end_date":"Ongoing","end_date_format":"string"}]},
+ {"name":"98","phases":[{"name":"Full support","end_date":"2001-05-31T00:00:00.000Z","end_date_format":"date"},
+  {"name":"Some new phase","end_date":"2099-01-01T00:00:00.000Z","end_date_format":"date"}]}]}],
+ "metadata":{"regeneratedAt":"FIXTURE"}}

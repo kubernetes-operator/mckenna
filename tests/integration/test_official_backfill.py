@@ -1,0 +1,133 @@
+"""Backfill through the API with official adapters; network replaced by FIXTURE pages."""
+import os
+from datetime import date
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, event, select
+from sqlalchemy.orm import Session
+from sqlalchemy.pool import StaticPool
+
+from makenna.api.app import create_app
+from makenna.api.auth import Principal
+from makenna.branding import FileObjectStore
+from makenna.config import Settings
+from makenna.db.models import Base, LifecycleRecord, Product, Source, SourceSnapshot
+from makenna.lifecycle import official as o
+
+FIX = Path(__file__).resolve().parents[1] / "fixtures" / "official"
+TODAY = date(2050, 1, 1)
+ADMIN = {"Authorization": "Bearer t-admin"}
+PAGES = {o.K8S_URL: "kubernetes.html", o.UBUNTU_URL: "ubuntu.html", o.RHEL_URL: "rhel.json",
+         o.ROCKY_URL: "rocky.html", **{o.WINDOWS_URL.format(v=v): "windows.html" for v in o.WINDOWS_VERSIONS}}
+
+
+def fake_fetch(calls):
+    from datetime import datetime, timezone
+
+    def f(url):
+        calls.append(url)
+        o.check_url(url)
+        body = (FIX / PAGES[url]).read_bytes()
+        if PAGES[url] == "windows.html":  # one fixture page per (fictional) version, like the real per-version pages
+            v = url.rsplit("windows-server-", 1)[1].replace("-r2", " R2")
+            body = body.replace(b"Windows Server 2099 R2", f"Windows Server {v}".encode())
+        return o.Fetched(url, url, 200, "text/html", body, datetime(2050, 1, 1, tzinfo=timezone.utc))
+    return f
+
+
+@pytest.fixture()
+def api(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "all")
+    monkeypatch.setenv("MAKENNA_OBJECT_DIR", str(tmp_path / "obj"))
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    event.listen(engine, "connect", lambda c, _: c.execute("PRAGMA foreign_keys=ON"))
+    Base.metadata.create_all(engine)
+    app = create_app(engine, settings=Settings.from_env(), today=lambda: TODAY)
+    app.state.token_verifier = {"t-admin": Principal("admin-1", "admin")}.get
+    calls = []
+    app.state.lifecycle_fetch = fake_fetch(calls)
+    return TestClient(app), engine, calls, app
+
+
+def job(c, key, products=()):
+    r = c.post("/api/v1/admin/jobs", headers=ADMIN,
+               json={"type": "lifecycle_backfill", "idempotency_key": key, "products": list(products)})
+    assert r.status_code == 202, r.text
+    return r.json()
+
+
+def test_backfill_all_official_sources(api):
+    c, engine, calls, app = api
+    r = job(c, "official-0001")
+    assert r["status"] == "succeeded", r
+    assert set(r["coverage"]) == set(o.CATALOG)
+    assert {g["reason"] for g in r["gaps"]} == {g for gs in o.KNOWN_GAPS.values() for g in gs}
+    assert len(calls) == 4 + len(o.WINDOWS_VERSIONS)
+    with Session(engine) as s:
+        assert {p.slug for p in s.scalars(select(Product))} == set(o.CATALOG)
+        recs = s.scalars(select(LifecycleRecord)).all()
+        assert recs and all(x.provenance == "official" and x.evidence_url.startswith("https://") for x in recs)
+        snaps = {x.id: x for x in s.scalars(select(SourceSnapshot))}
+        assert all(x.evidence_id in snaps for x in recs)  # every fact links to the stored page
+        snap = next(iter(snaps.values()))
+        assert isinstance(app.state.store, FileObjectStore) and app.state.store.get(snap.object_key)
+        assert s.scalar(select(Source).where(Source.url == o.K8S_URL)).trust == "official"
+    # public search shows them with month precision for Ubuntu
+    rows = c.get("/api/v1/public/lifecycle", params={"product": "ubuntu"}).json()["items"]
+    assert rows and {x["precision"] for x in rows} == {"month"}
+    # re-run: same facts -> unchanged, nothing duplicated
+    r2 = job(c, "official-0002")
+    assert r2["added"] == 0 and r2["revised"] == 0 and r2["unchanged"] == r["added"]
+
+
+def test_source_failure_and_format_change_are_reported(api):
+    c, engine, calls, app = api
+    good = app.state.lifecycle_fetch
+
+    def flaky(url):
+        if url == o.UBUNTU_URL:
+            raise o.SourceError("HTTP 503")
+        f = good(url)
+        if url == o.ROCKY_URL:  # page redesigned -> parser refuses instead of guessing
+            return o.Fetched(f.url, f.final_url, 200, "", b"<html>redesigned</html>", f.retrieved_at)
+        return f
+    app.state.lifecycle_fetch = flaky
+    r = job(c, "official-0003", ["ubuntu", "rocky", "kubernetes"])
+    assert r["status"] == "partial"
+    assert r["coverage"]["ubuntu"]["official:ubuntu"]["error"].startswith("SourceError")
+    assert r["coverage"]["rocky"]["official:rocky"]["error"].startswith("SourceFormatError")
+    assert r["coverage"]["kubernetes"]["official:kubernetes"]["added"] > 0
+    with Session(engine) as s:
+        slugs = {s.get(Product, x.product_id).slug for x in s.scalars(select(LifecycleRecord))}
+    assert slugs == {"kubernetes"}  # nothing recorded for the failed sources
+
+
+def test_sources_off_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("MAKENNA_LIFECYCLE_SOURCES", raising=False)
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    app = create_app(engine, settings=Settings.from_env(), today=lambda: TODAY)
+    app.state.token_verifier = {"t-admin": Principal("admin-1", "admin")}.get
+    app.state.lifecycle_fetch = lambda url: pytest.fail("must not fetch when sources are off")
+    r = job(TestClient(app), "official-0004")
+    assert r["status"] == "partial"
+
+
+def test_unknown_source_name_fails_fast(monkeypatch):
+    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "ubuntu,debain")
+    with pytest.raises(ValueError, match="debain"):
+        create_app(create_engine("sqlite://"), settings=Settings.from_env())
+
+
+@pytest.mark.skipif(os.environ.get("MAKENNA_LIVE_SOURCES") != "1",
+                    reason="live official-site check is opt-in (MAKENNA_LIVE_SOURCES=1)")
+@pytest.mark.parametrize("product", list(o.CATALOG))
+def test_live_official_sources(product):
+    urls, parser = o.SOURCES[product]
+    for url in urls:
+        obs = parser(o.fetch_official(url))
+        assert obs
+        for x in obs:
+            x.validate()
