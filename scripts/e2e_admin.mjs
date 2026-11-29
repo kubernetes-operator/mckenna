@@ -102,6 +102,20 @@ async function main() {
   check("EOS 통계 카드", await waitFor(async () => (await text()).includes("추적 제품") && (await text()).includes("확인 필요")));
   await click("Backfill 실행");  // no product selected -> all enabled products
   check("Backfill: 공식 출처 없음 → partial 보고(제품 미선택 포함)", await waitFor(async () => (await text()).includes("partial") && (await text()).includes("no official source adapter configured")));
+  // 5b. manual official date (RHEL; fictional FIXTURE values), shows 최종 확인일 + 확인 페이지
+  check("직접 입력: 확인 페이지 링크(Red Hat 공식)", await waitFor(async () => evaluate(
+    "[...document.querySelectorAll('a.evidence')].some(a => a.textContent === '확인 페이지 열기' && a.href.startsWith('https://access.redhat.com/'))")));
+  await fill("#mBranch", "99"); await fill("#mEnd", "2099-05-31"); await fill("#mNote", "FIXTURE Maintenance support");
+  await click("공식 날짜 저장");
+  check("직접 입력 저장", await waitFor(async () => (await text()).includes("새로 저장")));
+  check("표에 직접 입력 · 최종 확인일 · 확인 페이지 표시", await waitFor(async () => evaluate(`(() => {
+    const row = [...document.querySelectorAll("tbody tr")].find(r => r.textContent.includes("FIXTURE Maintenance support"));
+    if (!row) return false;
+    const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+    const a = row.querySelector("a.evidence");
+    return row.textContent.includes("직접 입력") && row.textContent.includes(today) && a && a.textContent === "확인 페이지"
+      && a.href.startsWith("https://access.redhat.com/");
+  })()`)));
   await shot("04-lifecycle");
 
   // 6. public lifecycle has evidence links (https only)

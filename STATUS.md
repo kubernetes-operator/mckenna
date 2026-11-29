@@ -113,6 +113,13 @@
 - 코드: `all` = 약관 확인 출처만, 제한 출처는 이름으로 직접 지정해야 켜짐. 비공개 라이선스 출처는 원본 사본 미보관(hash·URL·시각만). 공개 EOS 화면에 CC 출처 표시. `init_env` 기본값 `kubernetes,rocky`.
 - 테스트(실제 실행): `pytest -q` **202 passed, 6 skipped**, `tsc` 통과, `vitest` **28 passed**.
 
+### RHEL 직접 입력 · 최종 확인일 · 확인 페이지 (2026-11-29, 브랜치 `feature/lifecycle-manual-entry`)
+- 사용자 결정: RHEL은 직접 입력. 관리자 EOS 화면에 `공식 날짜 직접 입력` 카드(제품 기본 RHEL, `확인 페이지 열기` 링크, 버전·단계·일/월 단위·종료일·최종 확인일·비고).
+- API `GET/POST /api/v1/admin/lifecycle/manual`(admin): https + 제품별 공식 호스트만, 최종 확인일 미래 불가, 제어문자 제거, 감사 로그. 같은 값 재저장 = 최종 확인일만 갱신(뒤로 가지 않음), 다른 날짜 = 새 행 추가·이전 보존.
+- DB 마이그레이션 0003(`entry_method`, `entered_by`, 추가만). 입력자는 공개 API에 노출하지 않음.
+- EOS 표: `최종 확인일`(KST 날짜)·`확인 페이지` 열 추가, 근거 구분에 자동 수집/직접 입력 표시. CSV에 `entry_method`.
+- 테스트(실제 실행): `pytest -q` **215 passed, 6 skipped**(신규 13건), `tsc` 통과, `vitest` **30 passed**, 브라우저 E2E **21/21**(직접 입력 3건 추가, 가상 값 사용).
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

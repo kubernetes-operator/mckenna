@@ -53,3 +53,16 @@
   PYTHONPATH=backend .venv/bin/python -m makenna.lifecycle.official            # 결과 요약 출력
   ```
 - 실제 공식 사이트로 파서 점검(선택): `MAKENNA_LIVE_SOURCES=1 .venv/bin/python -m pytest -q tests/integration/test_official_backfill.py -k live`
+
+## 직접 입력 (RHEL 등 자동 수집 불가 출처) — 2026-11-29 사용자 결정
+- 화면: 관리자 > EOS / Lifecycle > `공식 날짜 직접 입력` (admin 권한). `확인 페이지 열기`로 공식 페이지를 열어 날짜를 확인한 뒤 버전·지원 단계·종료일·최종 확인일을 입력한다.
+  RHEL 확인 페이지: https://access.redhat.com/product-life-cycles/?product=Red%20Hat%20Enterprise%20Linux
+- 확인 페이지 URL은 제품별 공식 호스트만 허용(RHEL: access.redhat.com, docs.redhat.com, www.redhat.com), https만.
+- 저장 결과: `provenance=official`, `entry_method=manual`, 입력자(`entered_by`, 공개 API에는 노출 안 함), 감사 로그 `lifecycle.manual_entry`.
+- 같은 값을 다시 저장하면 새 행 없이 **최종 확인일만 갱신**(과거 날짜로 되돌리지 않음). 날짜가 바뀌면 새 행을 추가하고 이전 기록은 보존.
+- 최종 확인일은 미래일 수 없고, 오늘이면 저장 시각, 과거 날짜면 그날 00:00(KST)로 기록한다.
+- API: `GET /api/v1/admin/lifecycle/manual`(제품별 확인 페이지·허용 호스트), `POST /api/v1/admin/lifecycle/manual`.
+
+## 화면 표시
+- EOS 표 열: 제품 · 버전 · 지원 단계 · 지원 종료일 · 상태 · 근거 구분(공식/계산 + 자동 수집/직접 입력) · **최종 확인일**(KST 날짜) · **확인 페이지**(공식 페이지 링크).
+- CSV에도 `entry_method`, `verified_at` 열이 있다.

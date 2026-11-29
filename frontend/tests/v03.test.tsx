@@ -130,3 +130,24 @@ describe("attributionsFor", () => {
       .toEqual(["Kubernetes 릴리스 정보 © The Kubernetes Authors, CC BY 4.0", "Rocky Linux 릴리스 정보 © Rocky Enterprise Software Foundation, CC BY-SA 4.0"]);
   });
 });
+
+describe("최종 확인일 / 확인 페이지", () => {
+  it("formats the check date in KST", async () => {
+    const { formatCheckedDate, todayKst } = await import("@/lib/lifecycle");
+    expect(formatCheckedDate("2049-12-29T15:00:00+00:00")).toBe("2049-12-30");
+    expect(formatCheckedDate("2049-12-29T14:59:00")).toBe("2049-12-29");  // naive = UTC
+    expect(formatCheckedDate(null)).toBe("—");
+    expect(todayKst(new Date("2050-01-01T16:00:00Z"))).toBe("2050-01-02");
+  });
+  it("table shows 최종 확인일 and 확인 페이지 link, marks manual entries", () => {
+    const html = renderToStaticMarkup(
+      <LifecycleTable rows={[{ product: "Red Hat Enterprise Linux", product_slug: "rhel", branch: "99", phase: "security", edition: null,
+        distribution: null, end_date: "2099-05-31", precision: "day", status: "supported", date_kind: "planned", provenance: "official",
+        entry_method: "manual", support_conditions: null, calculation_basis: null,
+        source_url: "https://access.redhat.com/product-life-cycles/", verified_at: "2049-12-29T15:00:00+00:00" }]} />);
+    expect(html).toContain("최종 확인일");
+    expect(html).toContain("2049-12-30");
+    expect(html).toContain("직접 입력");
+    expect(html).toMatch(/<a class="evidence" href="https:\/\/access\.redhat\.com\/product-life-cycles\/"[^>]*>확인 페이지<\/a>/);
+  });
+});

@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import {
-  attributionsFor, dateKindLabel, formatEndDate, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
+  attributionsFor, dateKindLabel, entryMethodLabel, formatCheckedDate, formatEndDate, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
   type LifeFilter, type LifeResponse, type LifeRow, type LifeStatus, type LifeSummary,
 } from "@/lib/lifecycle";
 
@@ -25,7 +25,7 @@ export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
       <table>
         <thead>
           <tr>
-            <th>제품</th><th>버전</th><th>지원 단계</th><th>지원 종료일</th><th>상태</th><th>근거 구분</th><th>공식 근거</th>
+            <th>제품</th><th>버전</th><th>지원 단계</th><th>지원 종료일</th><th>상태</th><th>근거 구분</th><th>최종 확인일</th><th>확인 페이지</th>
           </tr>
         </thead>
         <tbody>
@@ -40,13 +40,14 @@ export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
                 <td><span className={`tag ${r.status === "expired" ? "urgent" : ""}`}>{rowStatusLabel[r.status] ?? r.status}</span></td>
                 <td>
                   {provenanceLabel[r.provenance] ?? r.provenance}
+                  {r.entry_method ? <><br /><span className="muted">{entryMethodLabel[r.entry_method] ?? r.entry_method}</span></> : null}
                   {r.provenance === "calculated" && r.calculation_basis ? <><br /><span className="muted">{r.calculation_basis}</span></> : null}
                 </td>
+                <td>{formatCheckedDate(r.verified_at)}</td>
                 <td>
                   {href ? (
-                    <a className="evidence" href={href} target="_blank" rel="noopener noreferrer">공식 원문</a>
+                    <a className="evidence" href={href} target="_blank" rel="noopener noreferrer">확인 페이지</a>
                   ) : <span className="muted">근거 미확인</span>}
-                  {r.verified_at ? <><br /><span className="muted">확인 {r.verified_at.slice(0, 16).replace("T", " ")} UTC</span></> : null}
                 </td>
               </tr>
             );
@@ -59,7 +60,7 @@ export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
   );
 }
 
-export function LifecycleView() {
+export function LifecycleView({ refreshKey = 0 }: { refreshKey?: number } = {}) {
   const [filter, setFilter] = useState<LifeFilter>({ status: "all" });
   const [data, setData] = useState<LifeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -70,7 +71,7 @@ export function LifecycleView() {
       .then((d) => alive && (setData(d), setError(null)))
       .catch((e) => alive && setError(errorText(e)));
     return () => { alive = false; };
-  }, [filter]);
+  }, [filter, refreshKey]);
 
   const set = (patch: Partial<LifeFilter>) => setFilter((f) => ({ ...f, ...patch }));
 

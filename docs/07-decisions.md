@@ -49,3 +49,8 @@
 - 사용자 결정: RHEL 7은 수집하지 않는다(누락 보고에서도 제외).
 - 약관 원문 확인 결과 Kubernetes(CC BY 4.0)·Rocky(CC BY-SA 4.0)만 기본 사용. Ubuntu(개인·교육·비상업 한정)·Microsoft(개인·비상업 한정)는 법무 확인 전까지 기본 꺼짐. Red Hat은 약관 4(e)가 robot/spider 등 자동 수집을 금지하므로 자동 수집 기본 꺼짐.
 - 비공개 라이선스 출처는 원본 사본을 보관하지 않고 URL·hash·시각만 남긴다. CC 출처는 공개 화면에 라이선스 표시.
+
+## 2026-11-29 RHEL 직접 입력 · 최종 확인일 표시
+- 사용자 결정: RHEL은 직접 입력 화면으로 관리. EOS 표에 최종 확인일과 확인 페이지 링크를 표시.
+- DB 0003: `lifecycle_records.entry_method`(auto|manual), `entered_by` 추가(추가만, 기존 행은 auto). 다운그레이드는 기존과 같이 `MAKENNA_ALLOW_DESTRUCTIVE_DOWNGRADE=1` 필요.
+- 재확인은 새 행을 만들지 않고 최종 확인일만 앞으로 갱신(append-only 원칙 유지, 기존 자동 수집의 재확인과 같은 방식).
