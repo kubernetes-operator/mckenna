@@ -420,6 +420,9 @@ class OfficialAdapter:
         return out
 
 
+SCHEDULER = "scheduler"  # triggered_by of the periodic collector (k8s CronJob / host cron)
+
+
 def parse_enabled(raw: str) -> list[str]:
     """MAKENNA_LIFECYCLE_SOURCES: comma list of catalog slugs, 'all', or empty/none (off).
 
@@ -478,6 +481,8 @@ def _cli() -> int:
     ap = argparse.ArgumentParser(prog="python -m makenna.lifecycle.official")
     ap.add_argument("--products", default="", help="comma list; default all enabled sources")
     ap.add_argument("--mode", choices=("initial", "incremental", "manual"), default="incremental")
+    ap.add_argument("--triggered-by", default="cli", choices=("cli", SCHEDULER),
+                    help=f"'{SCHEDULER}' for the periodic job (shown as 정기 수집 in 작업 관리)")
     a = ap.parse_args()
     settings = Settings.from_env()
     enabled = parse_enabled(settings.lifecycle_sources)
@@ -490,7 +495,7 @@ def _cli() -> int:
     with Session(engine) as s:
         adapters = build_adapters(s, enabled, store, selected=selected)
         run = run_backfill(s, adapters=adapters, products=selected, today=date.today(), mode=a.mode,
-                           triggered_by="cli", idempotency_key=f"cli-{_uuid.uuid4()}",
+                           triggered_by=a.triggered_by, idempotency_key=f"{a.triggered_by}-{_uuid.uuid4()}",
                            years=settings.eos_history_years)
         s.commit()
         print(_json.dumps({"status": run.status, "added": run.records_added, "revised": run.records_revised,

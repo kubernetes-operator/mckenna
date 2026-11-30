@@ -11,6 +11,7 @@ resources:
   - postgres.yaml
   - api.yaml
   - web.yaml
+  - collector.yaml
   - httproute.yaml
 images:
   - name: makenna-api

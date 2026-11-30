@@ -46,7 +46,9 @@ RHEL · Windows Server: 자동 수집 코드 없음(접속 허용 호스트에�
 - 외부 조회는 `MAKENNA_LIFECYCLE_SOURCES`로 켠다. `scripts/init_env.py` 기본값은 `kubernetes,rocky,ubuntu`, 코드 기본값은 꺼짐(테스트 중 외부 접속 방지).
 
 ## 실행
-- 화면: 관리자 > EOS / Lifecycle > `Backfill 실행` (제품 칸을 비우면 전체 대상)
+- **정기 자동 수집**(2026-11-30): Kubernetes CronJob `collector`가 매일 06:00(KST)에 실행(`deploy/k8s/collector.yaml`, `--triggered-by scheduler`). Docker Compose 서버는 호스트 cron으로 `docker compose -f compose.app.yaml run --rm api python -m makenna.lifecycle.official --triggered-by scheduler`.
+- **지금 수집**(수동, 긴급용): 관리자 > 작업 관리 > `전체 지금 수집` 또는 제품 선택 후 실행. 정기·수동 실행 모두 같은 화면 `수집 이력`에 남는다(방식·실행자·제품별 결과).
+- 화면: 관리자 > EOS / Lifecycle > `Backfill 실행` (기간 지정 수집, 제품 칸을 비우면 전체 대상)
 - 정기 점검(예: 주 1회 cron):
   ```bash
   cd /ai/mckenna && set -a && . ./.env && set +a

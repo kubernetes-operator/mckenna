@@ -246,6 +246,29 @@ def run_backfill(session: Session, *, adapters: list[LifecycleAdapter], products
     return run
 
 
+def run_view(run: LifecycleBackfillRun) -> dict:
+    """One collection run for 작업 관리 (no secrets; triggered_by is an admin username or 'scheduler'/'cli')."""
+    per_product = {}
+    for slug, by_src in (run.source_coverage or {}).items():
+        errs = [v.get("error") for v in by_src.values() if v.get("error")]
+        per_product[slug] = {"ok": not errs, "error": errs[0] if errs else None,
+                             "added": sum(v.get("added", 0) for v in by_src.values()),
+                             "revised": sum(v.get("revised", 0) for v in by_src.values())}
+    trig = run.triggered_by or ""
+    return {"id": str(run.id), "status": run.status, "mode": run.mode,
+            "trigger": "scheduled" if trig == "scheduler" else "cli" if trig == "cli" else "manual",
+            "triggered_by": trig, "started_at": run.started_at.isoformat() if run.started_at else None,
+            "finished_at": run.finished_at.isoformat() if run.finished_at else None,
+            "added": run.records_added, "revised": run.records_revised, "unchanged": run.records_unchanged,
+            "products": per_product,
+            "gaps": [g for g in (run.gaps or []) if g.get("reason") not in ("no official source adapter configured",)]}
+
+
+def recent_runs(session: Session, limit: int = 20) -> list[dict]:
+    q = select(LifecycleBackfillRun).order_by(LifecycleBackfillRun.started_at.desc().nulls_last()).limit(limit)
+    return [run_view(r) for r in session.scalars(q)]
+
+
 # ---------------------------------------------------------------- search + CSV
 @dataclass(frozen=True)
 class LifecycleQuery:

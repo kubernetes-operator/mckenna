@@ -36,3 +36,13 @@ describe("login lock message", () => {
     expect(errorText(new ApiError(429, "too many requests", 5))).toContain("5초 뒤");
   });
 });
+
+describe("jobs labels", () => {
+  it("formats run time in KST and labels triggers", async () => {
+    const { formatRunTime, triggerLabel } = await import("@/lib/jobs");
+    expect(formatRunTime("2026-11-30T21:00:00+00:00")).toContain("12. 01.");
+    expect(formatRunTime("2026-11-30T21:00:00")).toContain("06:00");
+    expect(formatRunTime(null)).toBe("—");
+    expect(triggerLabel.scheduled).toBe("정기");
+  });
+});
