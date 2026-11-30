@@ -1,4 +1,4 @@
-# 정기 자동 수집: official EOS sources, daily 06:00 KST (shown in 작업 관리 as MAKENNA_COLLECT_SCHEDULE).
+# 정기 자동 수집: EOS + versions + security advisories, daily 06:00 KST (shown in 작업 관리 as MAKENNA_COLLECT_SCHEDULE).
 # Manual "지금 수집" stays available in the admin screen for urgent cases. New/changed facts still
 # need admin approval before they are public.
 apiVersion: batch/v1
@@ -25,7 +25,7 @@ spec:
           containers:
             - name: collector
               image: makenna-api
-              command: ["python", "-m", "makenna.lifecycle.official", "--mode", "incremental", "--triggered-by", "scheduler"]
+              command: ["python", "-m", "makenna.collect", "--triggered-by", "scheduler"]  # EOS + versions + security
               envFrom:
                 - configMapRef: {name: mckenna-config}
                 - secretRef: {name: mckenna-env}
