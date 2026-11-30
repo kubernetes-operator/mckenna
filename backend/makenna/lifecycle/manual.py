@@ -1,7 +1,7 @@
-"""Manual entry of official lifecycle dates (user decision 2026-11-29).
+"""Manual entry of official lifecycle dates (user decisions 2026-11-29/30).
 
-Used where automated retrieval is not allowed — RHEL: Red Hat terms of use 4(e) forbid robots /
-site retrieval applications. An operator opens the official page, reads the date, and records:
+Used where automated retrieval is not done — RHEL: Red Hat terms of use 4(e) forbid robots /
+site retrieval applications; Windows Server: no automatic collection (user decision). An operator opens the official page, reads the date, and records:
 the date, the exact official page URL (host allowlisted per product), and the day they checked it
 (최종 확인일). Nothing is calculated; the record is provenance=official, entry_method=manual.
 
@@ -28,10 +28,10 @@ from .official import CATALOG, ensure_products
 KST = ZoneInfo("Asia/Seoul")
 
 # Where an operator checks each product (link shown in the entry screen) and which hosts may be cited.
-CHECK_PAGES = {
+CHECK_PAGES = {  # manual-only products first (RHEL, Windows Server: never fetched automatically)
     "rhel": "https://access.redhat.com/product-life-cycles/?product=Red%20Hat%20Enterprise%20Linux",
-    "ubuntu": "https://ubuntu.com/about/release-cycle",
     "windows-server": "https://learn.microsoft.com/en-us/lifecycle/products/?terms=windows%20server",
+    "ubuntu": "https://ubuntu.com/about/release-cycle",
     "kubernetes": "https://kubernetes.io/releases/",
     "rocky": "https://docs.rockylinux.org/releases/",
 }

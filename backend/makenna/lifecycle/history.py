@@ -7,6 +7,8 @@ Rules (docs/04, docs/08):
 - Records are never overwritten or deleted: changes append a new row and mark the old one
   superseded_by_id (withdrawals set withdrawn_at on a new row).
 - 5 years is the default *search* window, not a retention policy.
+- Publication needs approval (auto publish OFF): the public view shows, per key, the newest
+  revision an admin approved. New revisions stay pending; the last approved one stays public.
 """
 from __future__ import annotations
 
@@ -54,10 +56,13 @@ def derive_status(end_date: date | None, provenance: str, today: date) -> str:
 
 def summarize(rows: list[dict]) -> dict:
     """Counts for the mockup's 3 cards (추적 제품 / 지원 중 / 확인 필요), over unfiltered 'all' rows."""
-    return {"tracked_products": len({r["product_slug"] for r in rows}),
-            "supported": sum(1 for r in rows if r["status"] == "supported"),
-            "needs_review": sum(1 for r in rows if r["status"] == "unknown"),
-            "expired_in_window": sum(1 for r in rows if r["status"] == "expired")}
+    out = {"tracked_products": len({r["product_slug"] for r in rows}),
+           "supported": sum(1 for r in rows if r["status"] == "supported"),
+           "needs_review": sum(1 for r in rows if r["status"] == "unknown"),
+           "expired_in_window": sum(1 for r in rows if r["status"] == "expired")}
+    if any("approval" in r for r in rows):  # admin view only
+        out["pending_approval"] = sum(1 for r in rows if r.get("approval") == "pending")
+    return out
 
 
 @dataclass(frozen=True)
@@ -250,6 +255,38 @@ class LifecycleQuery:
     phases: tuple[str, ...] = ()
     q: str | None = None
     include_history: bool = False  # superseded revisions (admin audit)
+    published_only: bool = False  # public view: newest approved revision per key
+
+
+def _key_of(rec: LifecycleRecord) -> tuple:
+    return (rec.product_id, rec.branch, rec.phase, rec.edition or "", rec.distribution or "")
+
+
+def published_records(session: Session) -> dict[tuple, LifecycleRecord]:
+    """Per lifecycle key, the newest approved revision (withdrawn ones hide the key)."""
+    latest: dict[tuple, LifecycleRecord] = {}
+    for rec in session.scalars(select(LifecycleRecord).where(LifecycleRecord.approved_at.is_not(None))):
+        k, cur = _key_of(rec), latest.get(_key_of(rec))
+        if cur is None or (rec.superseded_by_id is None, rec.recorded_at) > (cur.superseded_by_id is None, cur.recorded_at):
+            latest[k] = rec
+    return {k: r for k, r in latest.items() if r.withdrawn_at is None}
+
+
+def approve(session: Session, ids: Iterable[uuid.UUID], *, actor: str, now: datetime | None = None) -> dict:
+    """Approve current revisions for publication. Superseded/withdrawn/unknown ids are refused."""
+    now = now or utcnow()
+    out = {"approved": [], "already": [], "refused": []}
+    for rid in dict.fromkeys(ids):
+        rec = session.get(LifecycleRecord, rid)
+        if rec is None or rec.superseded_by_id is not None or rec.withdrawn_at is not None:
+            out["refused"].append(str(rid))
+        elif rec.approved_at is not None:
+            out["already"].append(str(rid))
+        else:
+            rec.approved_at, rec.approved_by = now, actor
+            out["approved"].append(str(rid))
+    session.flush()
+    return out
 
 
 def search(session: Session, query: LifecycleQuery, *, today: date, years: int = 5) -> list[dict]:
@@ -257,7 +294,10 @@ def search(session: Session, query: LifecycleQuery, *, today: date, years: int =
         raise LifecycleError("invalid status filter")
     start_default, _ = default_window(today, years)
     stmt = select(LifecycleRecord, Product).join(Product, Product.id == LifecycleRecord.product_id)
-    if not query.include_history:
+    published = published_records(session)
+    if query.published_only:
+        stmt = stmt.where(LifecycleRecord.id.in_([r.id for r in published.values()]))
+    elif not query.include_history:
         stmt = stmt.where(LifecycleRecord.superseded_by_id.is_(None), LifecycleRecord.withdrawn_at.is_(None))
     if query.products:
         stmt = stmt.where(Product.slug.in_(query.products))
@@ -294,6 +334,15 @@ def search(session: Session, query: LifecycleQuery, *, today: date, years: int =
             "source_url": rec.evidence_url, "verified_at": rec.verified_at.isoformat() if rec.verified_at else None,
             "superseded": rec.superseded_by_id is not None, "entry_method": rec.entry_method,
         })
+        if not query.published_only:  # admin view: approval state + what the public currently sees
+            pub = published.get(_key_of(rec))
+            rows[-1].update({
+                "id": str(rec.id), "approved_at": rec.approved_at.isoformat() if rec.approved_at else None,
+                "approval": "approved" if rec.approved_at else "pending",
+                "published_end_date": (pub.end_date.isoformat() if pub.end_date else None)
+                if pub is not None and pub.id != rec.id else None,
+                "published_precision": pub.precision if pub is not None and pub.id != rec.id else None,
+            })
     # end date descending; Unknown (no date) last; stable tie-break
     dated = sorted([r for r in rows if r["end_date"]], key=lambda r: (r["end_date"], r["product"], r["branch"]), reverse=True)
     undated = sorted([r for r in rows if not r["end_date"]], key=lambda r: (r["product"], r["branch"], r["phase"]))

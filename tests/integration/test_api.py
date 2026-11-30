@@ -12,8 +12,8 @@ from sqlalchemy.pool import StaticPool
 from makenna.api.app import create_app
 from makenna.api.auth import Principal
 from makenna.config import Settings
-from makenna.db.models import AuditLog, Base, Product, Publication, Report, ReportRevision
-from makenna.lifecycle.history import Observation, record_observation
+from makenna.db.models import AuditLog, Base, LifecycleRecord, Product, Publication, Report, ReportRevision
+from makenna.lifecycle.history import Observation, approve, record_observation
 from makenna.mail import recipients as rc
 
 TODAY = date(2026, 11, 28)
@@ -51,6 +51,7 @@ def env(monkeypatch):
                                               "actual" if end else "unknown",
                                               evidence_url="https://vendor.example.test/lc" if end else None),
                                today=TODAY)
+        approve(s, [r.id for r in s.scalars(select(LifecycleRecord))], actor="fixture-admin")  # published
         s.commit()
         pub_id = str(pub.id)
     return TestClient(app), engine, pub_id

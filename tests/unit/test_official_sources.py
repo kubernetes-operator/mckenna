@@ -41,33 +41,16 @@ def test_ubuntu_month_precision_and_not_applicable():
     assert m[("99.10", "general", None)].end_date == date(2099, 7, 31)
 
 
-def test_rhel_skips_ga_ongoing_and_unknown_phases():
-    m = by(o.parse_rhel(fetched("rhel.json", o.RHEL_URL)))
-    assert set(m) == {("99", "general", None), ("99", "security", None), ("99", "extended", "ELS add-on"),
-                      ("98", "general", None)}
-    assert m[("99", "security", None)].end_date == date(2099, 5, 31)
-
-
 def test_rocky():
     m = by(o.parse_rocky(fetched("rocky.html", o.ROCKY_URL)))
     assert m[("98", "general", None)].end_date == date(2001, 5, 31)
     assert m[("99", "eol", None)].end_date == date(2099, 12, 31) and len(m) == 4
 
 
-def test_windows_converts_utc_to_vendor_timezone():
-    m = by(o.parse_windows(fetched("windows.html", o.WINDOWS_URL.format(v="2099-r2"))))
-    assert set(m) == {("2099 R2", "general", None), ("2099 R2", "extended", None)}
-    # "10/14/2000 6:59:59 AM" UTC == 2000-10-13 23:59:59 in America/Los_Angeles (the published date)
-    assert m[("2099 R2", "general", None)].end_date == date(2000, 10, 13)
-    assert m[("2099 R2", "extended", None)].end_date == date(2099, 10, 14)
-
-
 @pytest.mark.parametrize("parser, name, old, new", [
     (o.parse_kubernetes, "kubernetes.html", "End Of Life Date", "EOL"),
     (o.parse_ubuntu, "ubuntu.html", "release-cycle-table", "other-table"),
     (o.parse_rocky, "rocky.html", "Active Support Ends", "Active Support"),
-    (o.parse_windows, "windows.html", "Mainstream End Date", "Mainstream"),
-    (o.parse_rhel, "rhel.json", '"data"', '"items"'),
     (o.parse_kubernetes, "kubernetes.html", "datetime=2001-10-27", "datetime=soon"),
 ])
 def test_structure_change_is_an_error_not_silence(parser, name, old, new):
@@ -124,10 +107,20 @@ def test_fetch_limits(monkeypatch):
 
 def test_parse_enabled():
     assert o.parse_enabled("") == [] and o.parse_enabled("none") == []
-    assert o.parse_enabled("all") == ["kubernetes", "rocky"]  # terms-cleared only
-    assert o.parse_enabled("Ubuntu, rhel") == ["ubuntu", "rhel"]
+    assert o.parse_enabled("all") == ["kubernetes", "rocky", "ubuntu"]
+    assert o.parse_enabled("Ubuntu, rocky") == ["ubuntu", "rocky"]
     with pytest.raises(ValueError):
         o.parse_enabled("ubuntu,debian")
+    for manual in ("rhel", "windows-server", "kubernetes,Windows-Server"):  # manual entry only, never fetched
+        with pytest.raises(ValueError, match="직접 입력"):
+            o.parse_enabled(manual)
+
+
+@pytest.mark.parametrize("url", ["https://access.redhat.com/product-life-cycles/",
+                                 "https://learn.microsoft.com/en-us/lifecycle/products/windows-server-2022"])
+def test_manual_only_hosts_are_not_fetchable(url):
+    with pytest.raises(o.SourceError):
+        o.check_url(url)
 
 
 def test_file_object_store(tmp_path):

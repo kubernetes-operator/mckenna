@@ -19,8 +19,7 @@ from makenna.lifecycle import official as o
 FIX = Path(__file__).resolve().parents[1] / "fixtures" / "official"
 TODAY = date(2050, 1, 1)
 ADMIN = {"Authorization": "Bearer t-admin"}
-PAGES = {o.K8S_URL: "kubernetes.html", o.UBUNTU_URL: "ubuntu.html", o.RHEL_URL: "rhel.json",
-         o.ROCKY_URL: "rocky.html", **{o.WINDOWS_URL.format(v=v): "windows.html" for v in o.WINDOWS_VERSIONS}}
+PAGES = {o.K8S_URL: "kubernetes.html", o.UBUNTU_URL: "ubuntu.html", o.ROCKY_URL: "rocky.html"}
 
 
 def fake_fetch(calls):
@@ -30,16 +29,13 @@ def fake_fetch(calls):
         calls.append(url)
         o.check_url(url)
         body = (FIX / PAGES[url]).read_bytes()
-        if PAGES[url] == "windows.html":  # one fixture page per (fictional) version, like the real per-version pages
-            v = url.rsplit("windows-server-", 1)[1].replace("-r2", " R2")
-            body = body.replace(b"Windows Server 2099 R2", f"Windows Server {v}".encode())
         return o.Fetched(url, url, 200, "text/html", body, datetime(2050, 1, 1, tzinfo=timezone.utc))
     return f
 
 
 @pytest.fixture()
 def api(tmp_path, monkeypatch):
-    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", ",".join(o.CATALOG))  # restricted ones listed explicitly
+    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "all")
     monkeypatch.setenv("MAKENNA_OBJECT_DIR", str(tmp_path / "obj"))
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     event.listen(engine, "connect", lambda c, _: c.execute("PRAGMA foreign_keys=ON"))
@@ -62,11 +58,11 @@ def test_backfill_all_official_sources(api):
     c, engine, calls, app = api
     r = job(c, "official-0001")
     assert r["status"] == "succeeded", r
-    assert set(r["coverage"]) == set(o.CATALOG)
+    assert set(r["coverage"]) == set(o.AUTO_SOURCES)
     assert {g["reason"] for g in r["gaps"]} == {g for gs in o.KNOWN_GAPS.values() for g in gs}
-    assert len(calls) == 4 + len(o.WINDOWS_VERSIONS)
+    assert len(calls) == 3
     with Session(engine) as s:
-        assert {p.slug for p in s.scalars(select(Product))} == set(o.CATALOG)
+        assert {p.slug for p in s.scalars(select(Product))} == set(o.AUTO_SOURCES)
         recs = s.scalars(select(LifecycleRecord)).all()
         assert recs and all(x.provenance == "official" and x.evidence_url.startswith("https://") for x in recs)
         snaps = {x.id: x for x in s.scalars(select(SourceSnapshot))}
@@ -81,9 +77,15 @@ def test_backfill_all_official_sources(api):
             else:
                 assert snap.object_key is None
         assert s.scalar(select(Source).where(Source.url == o.K8S_URL)).trust == "official"
+    # nothing is public until an admin approves (auto publish OFF)
+    assert c.get("/api/v1/public/lifecycle", params={"product": "ubuntu"}).json()["items"] == []
+    pending = c.get("/api/v1/admin/lifecycle", headers=ADMIN, params={"product": "ubuntu"}).json()["items"]
+    assert pending and {x["approval"] for x in pending} == {"pending"}
+    a = c.post("/api/v1/admin/lifecycle/approve", headers=ADMIN, json={"ids": [x["id"] for x in pending]}).json()
+    assert a["approved"] == len(pending)
     # public search shows them with month precision for Ubuntu
     rows = c.get("/api/v1/public/lifecycle", params={"product": "ubuntu"}).json()["items"]
-    assert rows and {x["precision"] for x in rows} == {"month"}
+    assert len(rows) == len(pending) and {x["precision"] for x in rows} == {"month"}
     # re-run: same facts -> unchanged, nothing duplicated
     r2 = job(c, "official-0002")
     assert r2["added"] == 0 and r2["revised"] == 0 and r2["unchanged"] == r["added"]
@@ -111,8 +113,8 @@ def test_source_failure_and_format_change_are_reported(api):
     assert slugs == {"kubernetes"}  # nothing recorded for the failed sources
 
 
-def test_all_means_terms_cleared_only(tmp_path, monkeypatch):
-    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "all")
+def test_listed_sources_only(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "kubernetes,rocky")
     engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
     Base.metadata.create_all(engine)
     app = create_app(engine, settings=Settings.from_env(), today=lambda: TODAY)
@@ -135,6 +137,12 @@ def test_sources_off_by_default(tmp_path, monkeypatch):
     assert r["status"] == "partial"
 
 
+def test_manual_only_source_fails_fast(monkeypatch):
+    monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "ubuntu,windows-server")
+    with pytest.raises(ValueError, match="windows-server"):
+        create_app(create_engine("sqlite://"), settings=Settings.from_env())
+
+
 def test_unknown_source_name_fails_fast(monkeypatch):
     monkeypatch.setenv("MAKENNA_LIFECYCLE_SOURCES", "ubuntu,debain")
     with pytest.raises(ValueError, match="debain"):
@@ -143,7 +151,7 @@ def test_unknown_source_name_fails_fast(monkeypatch):
 
 @pytest.mark.skipif(os.environ.get("MAKENNA_LIVE_SOURCES") != "1",
                     reason="live official-site check is opt-in (MAKENNA_LIVE_SOURCES=1)")
-@pytest.mark.parametrize("product", list(o.CATALOG))
+@pytest.mark.parametrize("product", list(o.SOURCES))
 def test_live_official_sources(product):
     urls, parser = o.SOURCES[product]
     for url in urls:

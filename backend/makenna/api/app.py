@@ -114,6 +114,13 @@ class ManualLifecycleIn(BaseModel):
     support_conditions: str | None = Field(default=None, max_length=200)
 
 
+StatusQ = Literal["all", "active", "expired", "unknown"]
+
+
+class LifecycleApproveIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
+
+
 class JobIn(BaseModel):
     type: Literal["lifecycle_backfill"]
     idempotency_key: str = Field(min_length=8, max_length=128)
@@ -439,7 +446,8 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             bad(exc)
         audit(s, p, "lifecycle.manual_entry", f"lifecycle:{rec.id}",
               {"product": body.product, "branch": rec.branch, "phase": rec.phase, "result": result})
-        return {"result": result, "id": str(rec.id), "branch": rec.branch, "phase": rec.phase,
+        return {"result": result, "id": str(rec.id), "approval": "approved" if rec.approved_at else "pending",
+                "branch": rec.branch, "phase": rec.phase,
                 "end_date": rec.end_date.isoformat(), "precision": rec.precision, "date_kind": rec.date_kind,
                 "verified_at": rec.verified_at.isoformat() if rec.verified_at else None,
                 "source_url": rec.evidence_url}
@@ -462,17 +470,13 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
                 "added": run.records_added, "revised": run.records_revised, "unchanged": run.records_unchanged,
                 "coverage": run.source_coverage, "gaps": run.gaps}
 
-    # ------------------------------------------------------------------ public
-    @app.get("/api/v1/public/lifecycle")
-    def public_lifecycle(status: Literal["all", "active", "expired", "unknown"] = "all",
-                         end_from: date | None = None, end_to: date | None = None,
-                         product: list[str] = Query(default=[]), phase: list[str] = Query(default=[]),
-                         q: str | None = Query(default=None, max_length=64),
-                         format: Literal["json", "csv"] = "json", s: Session = Depends(db)):
+    # ------------------------------------------------------------------ lifecycle search (public + admin)
+    def _lifecycle(s: Session, *, published_only: bool, status, end_from, end_to, product, phase, q, format):
+        def run(query: lh.LifecycleQuery) -> list[dict]:
+            return lh.search(s, query, today=_today(), years=settings.eos_history_years)
         try:
-            rows = lh.search(s, lh.LifecycleQuery(status=status, end_from=end_from, end_to=end_to,
-                                                  products=tuple(product), phases=tuple(phase), q=q),
-                             today=_today(), years=settings.eos_history_years)
+            rows = run(lh.LifecycleQuery(status=status, end_from=end_from, end_to=end_to, products=tuple(product),
+                                         phases=tuple(phase), q=q, published_only=published_only))
         except lh.LifecycleError as exc:
             bad(exc)
         for r in rows:
@@ -481,10 +485,39 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             return Response(lh.to_csv(rows), media_type="text/csv; charset=utf-8",
                             headers={"Content-Disposition": 'attachment; filename="lifecycle.csv"'})
         start, end = lh.default_window(_today(), settings.eos_history_years)
-        all_rows = lh.search(s, lh.LifecycleQuery(status="all"), today=_today(), years=settings.eos_history_years)
+        all_rows = run(lh.LifecycleQuery(status="all", published_only=published_only))
         return {"default_window": [start.isoformat(), end.isoformat()], "count": len(rows), "items": rows,
                 "summary": lh.summarize(all_rows),
                 "notice": "공식 근거가 확인되지 않은 날짜는 Unknown으로 표시합니다. 과거 5년 전체 확보를 보장하지 않습니다."}
+
+    @app.get("/api/v1/admin/lifecycle")
+    def admin_lifecycle(status: StatusQ = "all", end_from: date | None = None, end_to: date | None = None,
+                        product: list[str] = Query(default=[]), phase: list[str] = Query(default=[]),
+                        q: str | None = Query(default=None, max_length=64),
+                        format: Literal["json", "csv"] = "json", s: Session = Depends(db),
+                        p: Principal = Depends(require("admin"))):
+        """Current revisions with approval state (승인됨 / 승인 대기) for the admin EOS screen."""
+        return _lifecycle(s, published_only=False, status=status, end_from=end_from, end_to=end_to,
+                          product=product, phase=phase, q=q, format=format)
+
+    @app.post("/api/v1/admin/lifecycle/approve")
+    def approve_lifecycle(body: LifecycleApproveIn, s: Session = Depends(db),
+                          p: Principal = Depends(require("admin"))):
+        res = lh.approve(s, body.ids, actor=p.subject)
+        audit(s, p, "lifecycle.approve", "lifecycle:approve",
+              {"approved": res["approved"], "refused": res["refused"]})
+        return {k: len(v) for k, v in res.items()} | {"refused_ids": res["refused"]}
+
+    # ------------------------------------------------------------------ public
+    @app.get("/api/v1/public/lifecycle")
+    def public_lifecycle(status: StatusQ = "all",
+                         end_from: date | None = None, end_to: date | None = None,
+                         product: list[str] = Query(default=[]), phase: list[str] = Query(default=[]),
+                         q: str | None = Query(default=None, max_length=64),
+                         format: Literal["json", "csv"] = "json", s: Session = Depends(db)):
+        """Only approved (published) revisions; auto publish is OFF."""
+        return _lifecycle(s, published_only=True, status=status, end_from=end_from, end_to=end_to,
+                          product=product, phase=phase, q=q, format=format)
 
     def _secret() -> bytes:
         raw = os.environ.get(settings.unsubscribe_secret_ref, "").encode()

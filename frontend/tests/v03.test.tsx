@@ -3,7 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
 import { BrandBlock } from "@/components/BrandBlock";
 import { LifecycleTable } from "@/components/LifecycleView";
-import { lifecycleQuery, safeEvidenceUrl, statusOptions, type LifeRow } from "@/lib/lifecycle";
+import { lifecycleQuery, pendingIds, safeEvidenceUrl, statusOptions, type LifeRow } from "@/lib/lifecycle";
 import { summarizeCounts } from "@/lib/mail";
 import { adminHref, adminMenus, adminMenusV02, labels, publicMenus } from "@/lib/menus";
 
@@ -74,6 +74,25 @@ describe("Lifecycle", () => {
     expect(html).toContain('rel="noopener noreferrer"');
     expect(html).toContain('target="_blank"');
     expect(html.match(/\d{4}-\d{2}-\d{2}/g)).toEqual(["2023-03-31", "2026-11-28"]);
+  });
+  it("public view never shows approval controls; admin view does", () => {
+    const row: LifeRow = { product: "FIXTURE OS", product_slug: "fixture-os", branch: "9", phase: "general",
+      edition: null, distribution: null, end_date: "2099-08-31", status: "supported", date_kind: "planned",
+      provenance: "official", support_conditions: null, calculation_basis: null,
+      source_url: "https://vendor.example.test/lc", verified_at: null, id: "r1", approval: "pending",
+      published_end_date: "2099-05-31", published_precision: "day" };
+    expect(renderToStaticMarkup(<LifecycleTable rows={[row]} />)).not.toContain("공개 상태");
+    const html = renderToStaticMarkup(<LifecycleTable rows={[row, { ...row, id: "r2", approval: "approved",
+      published_end_date: null, published_precision: null }]} approval={{ selected: new Set(["r1"]), toggle: () => {} }} />);
+    expect(html).toContain("공개 상태");
+    expect(html).toContain("승인 대기");
+    expect(html).toContain("현재 공개: 2099-05-31");
+    expect(html.match(/type="checkbox"/g)?.length).toBe(1);  // approved rows have no checkbox
+  });
+  it("admin scope uses the admin endpoint with the same filters; pending ids", () => {
+    expect(lifecycleQuery({ status: "expired", q: "os" }, "csv", "admin")).toBe("/api/v1/admin/lifecycle?status=expired&q=os&format=csv");
+    expect(lifecycleQuery({ status: "all" })).toBe("/api/v1/public/lifecycle?status=all");
+    expect(pendingIds([{ id: "a", approval: "pending" }, { id: "b", approval: "approved" }, { approval: "pending" }])).toEqual(["a"]);
   });
 });
 

@@ -43,6 +43,12 @@ export interface LifeRow {
   source_url: string | null;
   verified_at: string | null;
   entry_method?: string;
+  // admin view only (GET /api/v1/admin/lifecycle)
+  id?: string;
+  approval?: "approved" | "pending";
+  approved_at?: string | null;
+  published_end_date?: string | null;
+  published_precision?: string | null;
 }
 
 export interface LifeSummary {
@@ -50,6 +56,7 @@ export interface LifeSummary {
   supported: number;
   needs_review: number;
   expired_in_window: number;
+  pending_approval?: number;
 }
 
 export interface LifeResponse {
@@ -62,7 +69,8 @@ export interface LifeResponse {
 
 const isoDate = /^\d{4}-\d{2}-\d{2}$/;
 
-export function lifecycleQuery(f: LifeFilter, format: "json" | "csv" = "json"): string {
+/** Public view = approved (published) rows only; admin view = current rows with approval state. */
+export function lifecycleQuery(f: LifeFilter, format: "json" | "csv" = "json", scope: "public" | "admin" = "public"): string {
   const p = new URLSearchParams();
   p.set("status", f.status);
   if (f.endFrom && isoDate.test(f.endFrom)) p.set("end_from", f.endFrom);
@@ -71,7 +79,7 @@ export function lifecycleQuery(f: LifeFilter, format: "json" | "csv" = "json"): 
   for (const x of f.phases ?? []) p.append("phase", x);
   if (f.q && f.q.trim()) p.set("q", f.q.trim().slice(0, 64));
   if (format === "csv") p.set("format", "csv");
-  return `/api/v1/public/lifecycle?${p.toString()}`;
+  return `/api/v1/${scope}/lifecycle?${p.toString()}`;
 }
 
 /** Only https official links are rendered as links (evidence must be an official https URL). */
@@ -117,4 +125,11 @@ export const entryMethodLabel: Record<string, string> = { auto: "자동 수집",
 /** Today's date in KST as YYYY-MM-DD (default for the manual entry 최종 확인일). */
 export function todayKst(now: Date = new Date()): string {
   return kstDate.format(now);
+}
+
+export const approvalLabel: Record<string, string> = { approved: "공개 중", pending: "승인 대기" };
+
+/** Ids of rows still waiting for approval (the "대기 항목 모두 승인" button acts on the visible list). */
+export function pendingIds(rows: Pick<LifeRow, "id" | "approval">[]): string[] {
+  return rows.flatMap((r) => (r.approval === "pending" && r.id ? [r.id] : []));
 }
