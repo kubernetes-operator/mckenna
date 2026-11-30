@@ -187,6 +187,11 @@
 - 주간/보안 초안을 승인된 데이터로만 생성, 사실 잠금 편집(문구·항목 선택·순서), 수정본·충돌 검사·복원, publisher 승인·발행(HTML/MD, Chromium 있으면 PDF A4 1장 검사), 정정 발행·철회, 공개 리포트 API. DB 0009. 화면: 리포트 편집(Studio), 발행 이력. 문서 docs/19.
 - 테스트(실제 실행): `pytest -q` **248 passed, 28 skipped**(Chromium PDF 1장 테스트 포함), `vitest` **42 passed**, E2E **45/45**(초안→저장→승인→발행).
 
+### 로드맵 6단계(2): 공개 포털 (2026-11-30, 브랜치 `feature/phase6-portal`)
+- 공개 홈(`/`, 목업 hero·지표 4개·최신호·Security Watch·최근 버전 변경, 공개 승인 데이터만), 주간 뉴스레터(`/weekly`, 발행본 A4·인쇄·MD/PDF), 아카이브(`/archive`). API `GET /api/v1/public/home`.
+- 이로써 목업의 공개 메뉴 7개·관리자 메뉴 11개 화면이 모두 실제 데이터로 동작.
+- 테스트(실제 실행): `pytest -q` **249 passed, 28 skipped**, `vitest` **42 passed**, E2E **48/48**.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

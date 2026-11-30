@@ -211,6 +211,15 @@ async function main() {
   await goto("/admin/publications");
   check("발행 이력에 공개 중", await waitFor(async () => (await text()).includes("E2E") || (await text()).includes("공개 중")));
 
+  // 6i. 공개 포털: 홈(실제 수치) · 주간(방금 발행한 호) · 아카이브
+  await goto("/");
+  check("공개 홈: hero·지표·Security Watch", await waitFor(async () => { const t = await text();
+    return t.includes("운영의 방향을 찾다") && t.includes("긴급 보안 권고") && t.includes("Security Watch"); }));
+  await goto("/weekly");
+  check("공개 주간 뉴스레터: 발행한 호 표시", await waitFor(async () => (await text()).includes("E2E 주간 토픽")));
+  await goto("/archive");
+  check("공개 아카이브 목록", await waitFor(async () => (await text()).includes("정기 및 긴급 보고서") && (await text()).includes("주간")));
+
   // 7. logout
   await goto("/admin/dashboard");
   await waitFor(async () => (await text()).includes("로그아웃"));
