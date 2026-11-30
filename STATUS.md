@@ -158,6 +158,12 @@
 - k8s CronJob `collector` 매일 06:00 KST(Forbid, backoffLimit 1, activeDeadline 600s, objects 하위 경로만 마운트).
 - 테스트(실제 실행): `pytest -q` **228 passed, 4 skipped**, `tsc` 통과, `vitest` **34 passed**, 브라우저 E2E **31/31**.
 
+### 로드맵 2단계: 버전 추적 (2026-11-30, 브랜치 `feature/phase2-versions`)
+- `backend/makenna/versions/releases.py`: 공식 GitHub 릴리스 11개 프로젝트, semver 태그만, 근거 URL·hash·확인 시각, 승인 후 공개. `makenna.collect` 통합 정기 수집 명령. DB 0006.
+- 화면: 공개 `/versions`, 관리자 버전 추적(승인/공개 취소), 작업 관리 수집 종류 선택·이력 종류 열. 문서 docs/16.
+- 테스트(실제 실행): `pytest -q` **233 passed, 15 skipped**(skip 15 = 실제 사이트 선택 테스트), 실제 GitHub 점검 11/11(선택 실행), `vitest` **36 passed**, E2E **33/33**.
+- 운영 미반영(배포 승인 대기). CronJob 명령 `makenna.collect` 변경도 배포 때 함께.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

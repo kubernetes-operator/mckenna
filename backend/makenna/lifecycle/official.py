@@ -106,26 +106,29 @@ class Fetched:
         return hashlib.sha256(self.body).hexdigest()
 
 
-def check_url(url: str) -> None:
+def check_url(url: str, allowed: frozenset = ALLOWED_HOSTS) -> None:
     parts = urlsplit(url)
-    if parts.scheme != "https" or parts.hostname not in ALLOWED_HOSTS or parts.port not in (None, 443) \
+    if parts.scheme != "https" or parts.hostname not in allowed or parts.port not in (None, 443) \
             or parts.username or parts.password:
         raise SourceError(f"URL not allowed: {parts.scheme}://{parts.hostname}")
 
 
-def fetch_official(url: str) -> Fetched:
-    """GET an allowlisted official https URL. One attempt; redirects re-checked per hop."""
+def fetch_official(url: str, *, allowed: frozenset = ALLOWED_HOSTS, headers: dict | None = None) -> Fetched:
+    """GET an allowlisted official https URL. One attempt; redirects re-checked per hop.
+
+    `headers` may carry an API token read from the environment; it is never logged or stored.
+    """
     import httpx
 
-    check_url(url)
+    check_url(url, allowed)
     current = url
     with httpx.Client(timeout=TIMEOUT, follow_redirects=False, trust_env=False,
-                      headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/json"}) as client:
+                      headers={"User-Agent": USER_AGENT, "Accept": "text/html,application/json", **(headers or {})}) as client:
         for _ in range(MAX_REDIRECTS + 1):
             with client.stream("GET", current) as r:
                 if r.status_code in (301, 302, 303, 307, 308):
                     nxt = urljoin(current, r.headers.get("location", ""))
-                    check_url(nxt)
+                    check_url(nxt, allowed)
                     current = nxt
                     continue
                 if r.status_code != 200:

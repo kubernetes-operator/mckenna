@@ -4,10 +4,10 @@ note: Candidate URLs only; verify before enabling. Extend OS release, lifecycle 
 sources:
 - product: kubernetes
   kind: release
-  url: https://github.com/kubernetes/kubernetes/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/kubernetes/kubernetes/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: kubernetes
   kind: security
   url: https://github.com/kubernetes/kubernetes/security/advisories
@@ -16,10 +16,10 @@ sources:
   verification: unverified
 - product: kubespray
   kind: release
-  url: https://github.com/kubernetes-sigs/kubespray/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/kubernetes-sigs/kubespray/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: kubespray
   kind: security
   url: https://github.com/kubernetes-sigs/kubespray/security/advisories
@@ -28,10 +28,10 @@ sources:
   verification: unverified
 - product: cilium
   kind: release
-  url: https://github.com/cilium/cilium/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/cilium/cilium/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: cilium
   kind: security
   url: https://github.com/cilium/cilium/security/advisories
@@ -40,10 +40,10 @@ sources:
   verification: unverified
 - product: calico
   kind: release
-  url: https://github.com/projectcalico/calico/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/projectcalico/calico/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: calico
   kind: security
   url: https://github.com/projectcalico/calico/security/advisories
@@ -52,10 +52,10 @@ sources:
   verification: unverified
 - product: containerd
   kind: release
-  url: https://github.com/containerd/containerd/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/containerd/containerd/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: containerd
   kind: security
   url: https://github.com/containerd/containerd/security/advisories
@@ -64,10 +64,10 @@ sources:
   verification: unverified
 - product: runc
   kind: release
-  url: https://github.com/opencontainers/runc/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/opencontainers/runc/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: runc
   kind: security
   url: https://github.com/opencontainers/runc/security/advisories
@@ -76,10 +76,10 @@ sources:
   verification: unverified
 - product: coredns
   kind: release
-  url: https://github.com/coredns/coredns/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/coredns/coredns/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: coredns
   kind: security
   url: https://github.com/coredns/coredns/security/advisories
@@ -88,10 +88,10 @@ sources:
   verification: unverified
 - product: etcd
   kind: release
-  url: https://github.com/etcd-io/etcd/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/etcd-io/etcd/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: etcd
   kind: security
   url: https://github.com/etcd-io/etcd/security/advisories
@@ -100,10 +100,10 @@ sources:
   verification: unverified
 - product: gateway-api
   kind: release
-  url: https://github.com/kubernetes-sigs/gateway-api/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/kubernetes-sigs/gateway-api/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: gateway-api
   kind: security
   url: https://github.com/kubernetes-sigs/gateway-api/security/advisories
@@ -112,10 +112,10 @@ sources:
   verification: unverified
 - product: envoy
   kind: release
-  url: https://github.com/envoyproxy/envoy/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/envoyproxy/envoy/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: envoy
   kind: security
   url: https://github.com/envoyproxy/envoy/security/advisories
@@ -124,10 +124,10 @@ sources:
   verification: unverified
 - product: helm
   kind: release
-  url: https://github.com/helm/helm/releases
-  adapter: github_candidate
-  enabled: false
-  verification: unverified
+  url: https://api.github.com/repos/helm/helm/releases
+  adapter: github:releases
+  enabled: true
+  verification: verified 2026-11-30 (official repository releases; backend/makenna/versions/releases.py)
 - product: helm
   kind: security
   url: https://github.com/helm/helm/security/advisories

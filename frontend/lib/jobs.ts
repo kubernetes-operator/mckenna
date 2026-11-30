@@ -3,6 +3,7 @@ export interface RunProduct { ok: boolean; error: string | null; added: number; 
 
 export interface JobRun {
   id: string;
+  job?: string;
   status: string;
   mode: string;
   trigger: "manual" | "scheduled" | "cli";
@@ -16,14 +17,18 @@ export interface JobRun {
   gaps: { product?: string; source?: string; reason: string }[];
 }
 
+export interface JobType { type: string; label: string; targets: string[] }
+
 export interface JobsResponse {
   sources: string[];
+  jobs?: JobType[];
   schedule: string | null;
   last_scheduled: JobRun | null;
   runs: JobRun[];
   pending_security: string;
 }
 
+export const jobLabel: Record<string, string> = { eos: "EOS", versions: "버전" };
 export const triggerLabel: Record<string, string> = { manual: "수동 (지금 수집)", scheduled: "정기", cli: "명령줄" };
 export const runStatusLabel: Record<string, string> = {
   succeeded: "성공", partial: "일부 실패", failed: "실패", running: "실행 중", queued: "대기", canceled: "취소",

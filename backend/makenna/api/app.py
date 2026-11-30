@@ -18,11 +18,12 @@ from sqlalchemy.orm import Session
 
 from .. import branding as br
 from ..config import Settings
-from ..db.models import (AuditLog, MailCampaign, MailOutbox, Publication, Recipient, RecipientGroup,
+from ..db.models import (AuditLog, JobRun, MailCampaign, MailOutbox, Publication, Recipient, RecipientGroup,
                          RecipientGroupMembership)
 from ..lifecycle import history as lh
 from ..lifecycle import manual as lm
 from ..lifecycle import official as lo
+from ..versions import releases as vr
 from ..mail import outbox as ob
 from ..mail import recipients as rc
 from ..mail import sendmail_check as smc
@@ -126,8 +127,12 @@ class LifecycleUnpublishIn(BaseModel):
     reason: str | None = Field(default=None, max_length=200)
 
 
+class VersionIdsIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
+
+
 class JobIn(BaseModel):
-    type: Literal["lifecycle_backfill"]
+    type: Literal["lifecycle_backfill", "versions_collect"]
     idempotency_key: str = Field(min_length=8, max_length=128)
     mode: Literal["initial", "incremental", "manual"] = "manual"
     products: list[str] = []
@@ -155,6 +160,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     app.state.lifecycle_adapters = lifecycle_adapters or []  # injected (tests); otherwise official sources
     app.state.lifecycle_sources = lo.parse_enabled(settings.lifecycle_sources)  # fail fast on typos
     app.state.lifecycle_fetch = lo.fetch_official
+    app.state.versions_fetch = vr.fetch_github
     app.state.settings = settings
     _today = today or (lambda: date.today())
 
@@ -462,14 +468,27 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     def list_jobs(limit: int = Query(default=20, ge=1, le=100), s: Session = Depends(db),
                   p: Principal = Depends(require("admin"))):
         """작업 관리: collection targets, the periodic schedule and recent runs (manual + scheduled)."""
-        runs = lh.recent_runs(s, limit)
+        others = [vr.run_view(r) for r in s.scalars(select(JobRun).order_by(JobRun.started_at.desc()).limit(limit))]
+        runs = sorted(lh.recent_runs(s, limit) + others, key=lambda r: r["started_at"] or "", reverse=True)[:limit]
         last_sched = next((r for r in runs if r["trigger"] == "scheduled"), None)
         return {"sources": app.state.lifecycle_sources, "schedule": settings.collect_schedule or None,
+                "jobs": [{"type": "lifecycle_backfill", "label": "EOS (공식 수명주기)", "targets": app.state.lifecycle_sources},
+                         {"type": "versions_collect", "label": "버전 (공식 GitHub 릴리스)", "targets": list(vr.CATALOG)}],
                 "last_scheduled": last_sched, "runs": runs,
                 "pending_security": "보안 권고 수집은 로드맵 4단계에서 이 화면에 추가됩니다."}
 
     @app.post("/api/v1/admin/jobs", status_code=202)
     def create_job(body: JobIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        if body.type == "versions_collect":
+            try:
+                run = vr.collect(s, products=body.products, fetch=app.state.versions_fetch, trigger="manual",
+                                 triggered_by=p.subject, idempotency_key=body.idempotency_key)
+            except ValueError as exc:
+                bad(exc)
+            audit(s, p, "job.versions_collect", f"job:{run.id}", {"status": run.status})
+            v = vr.run_view(run)
+            return {"job_id": v["id"], "type": body.type, "status": v["status"], "added": v["added"],
+                    "revised": 0, "unchanged": v["unchanged"], "products": v["products"]}
         try:
             adapters = app.state.lifecycle_adapters or lo.build_adapters(
                 s, app.state.lifecycle_sources, app.state.store, app.state.lifecycle_fetch, body.products)
@@ -532,6 +551,44 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
               {"unpublished": res["unpublished"], "not_public": res["not_public"], "refused": res["refused"],
                "reason": (body.reason or "").strip()[:200] or None})
         return {k: len(v) for k, v in res.items()}
+
+    # ------------------------------------------------------------------ versions (Phase 2)
+    @app.get("/api/v1/admin/versions")
+    def admin_versions(s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        items = vr.admin_view(s, _today())
+        pending = sum(1 for it in items for r in it["rows"] if r["approval"] == "pending")
+        return {"items": items, "pending_approval": pending}
+
+    @app.post("/api/v1/admin/versions/approve")
+    def approve_versions(body: VersionIdsIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        res = vr.set_approval(s, body.ids, actor=p.subject, approve=True)
+        audit(s, p, "versions.approve", "versions:approve", {"ids": [str(i) for i in body.ids], **res})
+        return res
+
+    @app.post("/api/v1/admin/versions/unpublish")
+    def unpublish_versions(body: VersionIdsIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        res = vr.set_approval(s, body.ids, actor=p.subject, approve=False)
+        audit(s, p, "versions.unpublish", "versions:unpublish", {"ids": [str(i) for i in body.ids], **res})
+        return res
+
+    @app.get("/api/v1/public/versions")
+    def public_versions(format: Literal["json", "csv"] = "json", s: Session = Depends(db)):
+        """Approved rows only. Kubernetes minor lines carry the published EOS date when one exists."""
+        items = vr.public_view(s, _today())
+        if format == "csv":
+            rows = [{"product": it["product"], **r} for it in items for r in it["rows"]]
+            cols = ["product", "kind", "version", "minor", "channel", "released_at", "eos_end_date", "support",
+                    "source_url", "verified_at"]
+            import csv as _csv
+            import io as _io
+            buf = _io.StringIO()
+            w = _csv.writer(buf, lineterminator="\n")
+            w.writerow(cols)
+            for r in rows:
+                w.writerow([lh._csv_safe(r.get(c)) for c in cols])
+            return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="versions.csv"'})
+        return {"items": items, "notice": "각 버전은 공식 GitHub 릴리스 페이지 기준입니다. 관리자 승인 후 공개됩니다."}
 
     # ------------------------------------------------------------------ public
     @app.get("/api/v1/public/lifecycle")

@@ -255,7 +255,7 @@ def run_view(run: LifecycleBackfillRun) -> dict:
                              "added": sum(v.get("added", 0) for v in by_src.values()),
                              "revised": sum(v.get("revised", 0) for v in by_src.values())}
     trig = run.triggered_by or ""
-    return {"id": str(run.id), "status": run.status, "mode": run.mode,
+    return {"id": str(run.id), "job": "eos", "status": run.status, "mode": run.mode,
             "trigger": "scheduled" if trig == "scheduler" else "cli" if trig == "cli" else "manual",
             "triggered_by": trig, "started_at": run.started_at.isoformat() if run.started_at else None,
             "finished_at": run.finished_at.isoformat() if run.finished_at else None,
