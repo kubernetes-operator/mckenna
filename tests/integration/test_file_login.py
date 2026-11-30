@@ -268,10 +268,10 @@ def test_parse_must_change_flag_and_reject_unknown_flag():
 
 def test_initial_password_length_rules():
     af.hash_password("x" * 8, initial=True)
-    with pytest.raises(ValueError):
-        af.hash_password("x" * 8)  # normal accounts still need 12+
-    with pytest.raises(ValueError):
-        af.hash_password("x" * 7, initial=True)
+    af.hash_password("x" * 8)  # 8+ for every account (user decision 2026-11-30)
+    for initial in (True, False):
+        with pytest.raises(ValueError):
+            af.hash_password("x" * 7, initial=initial)
 
 
 def test_must_change_blocks_everything_but_auth(first_login):
@@ -310,8 +310,10 @@ def test_password_change_flow(first_login):
 
 
 @pytest.mark.parametrize("new, msg", [
-    ("short", "12자 이상"),
-    ("password123", "12자 이상"),
+    ("short", "8자 이상"),
+    ("Abc1234", "8자 이상"),
+    ("password123", "추측하기 쉬운"),
+    ("password", "추측하기 쉬운"),
     ("admin-admin-admin", "추측하기 쉬운"),
     ("aaaaaaaaaaaaaaa", "추측하기 쉬운"),
 ])
@@ -320,6 +322,14 @@ def test_password_policy(first_login, new, msg):
     login(c, "admin", INITIAL)
     r = c.post("/api/v1/auth/password", json={"current_password": INITIAL, "new_password": new}, headers=csrf(c))
     assert r.status_code == 400 and any(msg in p for p in r.json()["detail"]["problems"])
+
+
+def test_eight_character_password_accepted(first_login):
+    c, *_ = first_login
+    login(c, "admin", INITIAL)
+    r = c.post("/api/v1/auth/password", json={"current_password": INITIAL, "new_password": "Mk8-dawn"},
+               headers=csrf(c))
+    assert r.status_code == 200, r.text
 
 
 def test_password_change_wrong_current_is_throttled(first_login):

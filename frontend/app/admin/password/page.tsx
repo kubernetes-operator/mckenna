@@ -48,7 +48,7 @@ export default function PasswordPage() {
           <label htmlFor="currentPassword">현재 비밀번호</label>
           <input id="currentPassword" type="password" autoComplete="current-password" value={current} maxLength={1024} required
             onChange={(e) => setCurrent(e.target.value)} />
-          <label htmlFor="newPassword">새 비밀번호 (12자 이상)</label>
+          <label htmlFor="newPassword">새 비밀번호 (8자 이상)</label>
           <input id="newPassword" type="password" autoComplete="new-password" value={next} maxLength={1024} required
             onChange={(e) => setNext(e.target.value)} />
           <label htmlFor="confirmPassword">새 비밀번호 확인</label>

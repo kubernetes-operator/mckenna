@@ -17,7 +17,7 @@ describe("readCookie", () => {
 describe("passwordHints", () => {
   it("accepts a good password", () => expect(passwordHints("admin", "Correct-Horse-9x", "Correct-Horse-9x", "password")).toEqual([]));
   it("flags short, same-as-current, username, mismatch", () => {
-    expect(passwordHints("admin", "short", "", "")).toContain("비밀번호는 12자 이상이어야 합니다.");
+    expect(passwordHints("admin", "short", "", "")).toContain("비밀번호는 8자 이상이어야 합니다.");
     expect(passwordHints("admin", "same-same-same", "", "same-same-same")).toContain("현재 비밀번호와 다른 비밀번호를 사용해야 합니다.");
     expect(passwordHints("admin", "my-admin-pass-1", "", "")).toContain("아이디가 들어간 비밀번호는 사용할 수 없습니다.");
     expect(passwordHints("admin", "Correct-Horse-9x", "Correct-Horse-9y", "")).toContain("새 비밀번호 확인이 일치하지 않습니다.");

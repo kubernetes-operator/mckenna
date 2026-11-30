@@ -144,6 +144,10 @@
 - 운영 서버 admin 재생성(사용자 실행) 확인: `admin admin must_change`.
 - 테스트(실제 실행): `pytest -q` **223 passed, 4 skipped**, `tsc` 통과, `vitest` **33 passed**, 브라우저 E2E **30/30**(잠금 표시 2건 추가).
 
+### 비밀번호 최소 8자 (2026-11-30, 브랜치 `feature/password-min-8`)
+- 사용자 결정: 최소 길이 12 → 8자. 흔한 비밀번호·아이디 포함·반복 문자 금지와 로그인 잠금은 유지.
+- 테스트(실제 실행): `pytest -q` **226 passed, 4 skipped**, `tsc` 통과, `vitest` **33 passed**, 브라우저 E2E **30/30**.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
