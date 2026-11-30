@@ -1,5 +1,8 @@
 # 로컬 개발 환경
 
+> 다른 서버에 전체(DB+API+웹)를 컨테이너로 배포하려면 `compose.app.yaml` — `docs/14-deploy.md` 참고.
+> 이 문서의 `compose.yaml`은 개발용 DB/Redis만 띄운다.
+
 PostgreSQL 17과 Redis 8.2만 Docker Compose로 띄우고, API와 웹은 로컬 프로세스로 실행한다.
 포트는 모두 `127.0.0.1`에만 열린다. 이 파일들에는 비밀번호 등 자격 증명 값이 없다.
 

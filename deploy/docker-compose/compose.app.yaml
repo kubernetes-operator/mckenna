@@ -1,0 +1,63 @@
+# Makenna full stack (PostgreSQL + API + web) for running on another server.
+# Settings and secrets come from ./.env, created by the operator with:
+#   python3 -I scripts/init_env.py --docker      (never committed; see docs/14-deploy.md)
+# Only the web port is published (127.0.0.1 by default); put an https reverse proxy in front.
+name: makenna
+
+x-app-env: &app-env
+  env_file: ${MAKENNA_ENV_FILE:-.env}
+  restart: unless-stopped
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: makenna
+      POSTGRES_USER: makenna
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?create deploy/docker-compose/.env with scripts/init_env.py --docker}
+      TZ: Asia/Seoul
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U makenna -d makenna"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # One-shot schema migration (additive migrations; safe to re-run). api starts after it succeeds.
+  migrate:
+    <<: *app-env
+    image: ${MAKENNA_API_IMAGE:-makenna-api:0.3}
+    build: {context: ../.., dockerfile: deploy/docker/api.Dockerfile}
+    restart: "no"
+    command: ["alembic", "upgrade", "head"]
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  api:
+    <<: *app-env
+    image: ${MAKENNA_API_IMAGE:-makenna-api:0.3}
+    build: {context: ../.., dockerfile: deploy/docker/api.Dockerfile}
+    volumes:
+      - appdata:/data          # users file (password changes rewrite it) + stored objects
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+    # not published: only the web container talks to it
+
+  web:
+    image: ${MAKENNA_WEB_IMAGE:-makenna-web:0.3}
+    build:
+      context: ../..
+      dockerfile: deploy/docker/web.Dockerfile
+      args: {MAKENNA_API_ORIGIN: "http://api:8000"}
+    restart: unless-stopped
+    environment: {TZ: Asia/Seoul}
+    ports:
+      - "${MAKENNA_WEB_BIND:-127.0.0.1}:${MAKENNA_WEB_PORT:-3000}:3000"
+    depends_on:
+      api: {condition: service_healthy}
+
+volumes:
+  pgdata:
+  appdata:

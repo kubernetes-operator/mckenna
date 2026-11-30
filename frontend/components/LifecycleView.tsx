@@ -40,12 +40,13 @@ export function LifecycleTable({ rows, approval }: { rows: LifeRow[]; approval?:
           {rows.map((r, i) => {
             const href = safeEvidenceUrl(r.source_url);
             const pending = r.approval === "pending";
+            const attention = r.approval !== "approved";
             return (
               <tr key={`${r.product_slug}-${r.branch}-${r.phase}-${r.edition ?? ""}-${i}`}>
                 {approval ? (
                   <td>
-                    {pending && r.id ? (
-                      <input type="checkbox" aria-label={`${r.product} ${r.branch} 승인 선택`} style={{ width: "auto" }}
+                    {r.id ? (
+                      <input type="checkbox" aria-label={`${r.product} ${r.branch} 선택`} style={{ width: "auto" }}
                              checked={approval.selected.has(r.id)} onChange={() => approval.toggle(r.id!)} />
                     ) : null}
                   </td>
@@ -68,7 +69,7 @@ export function LifecycleTable({ rows, approval }: { rows: LifeRow[]; approval?:
                 </td>
                 {approval ? (
                   <td>
-                    <span className={`tag ${pending ? "urgent" : ""}`}>{approvalLabel[r.approval ?? ""] ?? "—"}</span>
+                    <span className={`tag ${attention ? "urgent" : ""}`}>{approvalLabel[r.approval ?? ""] ?? "—"}</span>
                     {pending && r.published_precision ? (
                       <><br /><span className="muted">현재 공개: {formatEndDate({ end_date: r.published_end_date ?? null, precision: r.published_precision })}</span></>
                     ) : null}
@@ -86,6 +87,7 @@ export function LifecycleTable({ rows, approval }: { rows: LifeRow[]; approval?:
 }
 
 interface ApproveResult { approved: number; already: number; refused: number }
+interface UnpublishResult { unpublished: number; not_public: number; refused: number }
 
 export function LifecycleView({ refreshKey = 0, admin = false, toast }: { refreshKey?: number; admin?: boolean; toast?: (m: string) => void } = {}) {
   const [filter, setFilter] = useState<LifeFilter>({ status: "all" });
@@ -125,6 +127,21 @@ export function LifecycleView({ refreshKey = 0, admin = false, toast }: { refres
     }
   }
 
+  async function unpublish(ids: string[]) {
+    if (!ids.length) return;
+    if (!window.confirm(`선택한 ${ids.length}건을 공개 화면에서 내립니다. 다시 승인하기 전까지 공개되지 않습니다. 계속할까요?`)) return;
+    setBusy(true);
+    try {
+      const r = await api<UnpublishResult>("/api/v1/admin/lifecycle/unpublish", { method: "POST", body: JSON.stringify({ ids }) });
+      toast?.(`공개 취소 ${r.unpublished}건${r.not_public ? ` · ${r.not_public}건은 이미 비공개` : ""}`);
+      setReload((n) => n + 1);
+    } catch (e) {
+      toast?.(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   const rows = data?.items ?? [];
   const pending = admin ? pendingIds(rows) : [];
 
@@ -150,6 +167,9 @@ export function LifecycleView({ refreshKey = 0, admin = false, toast }: { refres
           <button type="button" disabled={busy || selected.size === 0} onClick={() => approve([...selected])}>
             선택 승인 ({selected.size})
           </button>
+          <button type="button" disabled={busy || selected.size === 0} onClick={() => unpublish([...selected])}>
+            선택 공개 취소 ({selected.size})
+          </button>
           <button type="button" className="primary" style={{ width: "auto" }} disabled={busy || pending.length === 0}
                   onClick={() => approve(pending)}>
             {busy ? "승인 중…" : `이 목록의 대기 항목 모두 승인 (${pending.length})`}
@@ -159,7 +179,7 @@ export function LifecycleView({ refreshKey = 0, admin = false, toast }: { refres
       <p className="muted">
         {data ? `기본 검색 범위 ${data.default_window[0]} ~ ${data.default_window[1]} (최근 5년 종료 이력) · ` : ""}
         종료일 내림차순 · 공식 근거가 확인되지 않은 날짜는 미확인으로 표시합니다. 과거 5년 전체 확보를 보장하지 않습니다.
-        {admin ? " 공개 화면에는 승인한 항목만 표시되며, 날짜가 바뀐 항목은 다시 승인할 때까지 이전에 승인한 날짜가 공개됩니다." : ""}
+        {admin ? " 공개 화면에는 승인한 항목만 표시되며, 날짜가 바뀐 항목은 다시 승인할 때까지 이전에 승인한 날짜가 공개됩니다. 공개 취소한 항목은 다시 승인하면 공개됩니다." : ""}
       </p>
       {error ? <p className="muted">{error}</p> : <LifecycleTable rows={rows} approval={admin ? { selected, toggle } : undefined} />}
     </div>

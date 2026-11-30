@@ -45,7 +45,8 @@ export interface LifeRow {
   entry_method?: string;
   // admin view only (GET /api/v1/admin/lifecycle)
   id?: string;
-  approval?: "approved" | "pending";
+  approval?: "approved" | "pending" | "unpublished";
+  public?: boolean;
   approved_at?: string | null;
   published_end_date?: string | null;
   published_precision?: string | null;
@@ -127,7 +128,7 @@ export function todayKst(now: Date = new Date()): string {
   return kstDate.format(now);
 }
 
-export const approvalLabel: Record<string, string> = { approved: "공개 중", pending: "승인 대기" };
+export const approvalLabel: Record<string, string> = { approved: "공개 중", pending: "승인 대기", unpublished: "공개 취소됨" };
 
 /** Ids of rows still waiting for approval (the "대기 항목 모두 승인" button acts on the visible list). */
 export function pendingIds(rows: Pick<LifeRow, "id" | "approval">[]): string[] {

@@ -6,6 +6,10 @@
 ## 처음 실행
 `docs/12-local-setup.md`: `scripts/init_env.py`로 `.env` 생성 → `init-admin`으로 최초 관리자 생성 → `scripts/run_local.sh`로 실행 → 첫 로그인에서 비밀번호 변경.
 
+## 확인 · 배포
+- 확인: `scripts/verify.sh [--e2e] [--docker] [--live]`
+- 다른 서버 배포(Docker Compose): `docs/14-deploy.md`
+
 ## 시작
 1. `mockups/playce-tech-intelligence-v0.3.html`을 브라우저에서 열어 승인 UI를 확인한다.
 2. `AGENTS.md`, `docs/` 전체, `config/sources.yaml`을 읽는다.

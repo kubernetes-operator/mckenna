@@ -171,6 +171,10 @@ class LifecycleRecord(Base):
     # newest *approved* revision; a new revision stays pending until an admin approves it.
     approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     approved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # never public
+    # ---- 0005: 공개 취소. Set on every approved revision of the key, so nothing older resurfaces;
+    # approving the current revision again re-publishes it. Approval history is kept.
+    unpublished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    unpublished_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # never public
     __table_args__ = (
         CheckConstraint("entry_method in ('auto','manual')", name="ck_lifecycle_entry_method"),
         CheckConstraint(

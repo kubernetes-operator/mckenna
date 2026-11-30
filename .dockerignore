@@ -1,0 +1,15 @@
+# Keep secrets, local state and build output out of image build contexts.
+.git
+.env
+.env.*
+secrets/
+var/
+*.db
+.venv/
+**/__pycache__/
+**/.pytest_cache/
+frontend/node_modules/
+frontend/.next/
+frontend/tsconfig.tsbuildinfo
+makenna-development-kit-v0.3.zip
+mockups/
