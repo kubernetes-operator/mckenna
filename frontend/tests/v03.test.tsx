@@ -199,3 +199,29 @@ describe("Versions (Phase 2)", () => {
     expect(recentReleases([{ product: "x", product_slug: "x", repo: "x", rows }], 7, now)).toBe(1);
   });
 });
+
+describe("Security (Phase 4)", () => {
+  const row = { issuer: "github:example/fixture", advisory_id: "GHSA-aaaa-0001-0001", product_slug: "fixture", cves: ["CVE-2099-1001"],
+    title: "FIXTURE <script>x</script>", severity: "high", cvss_score: 7.5, cvss_vector: null, kev: true, kev_added: "2099-02-12",
+    priority: "P0" as const, status: null, affected: [{ package: "fixture", range: ">= 9.1.0, < 9.1.5", patched: "9.1.5" }],
+    published_at: "2099-02-10T00:00:00Z", withdrawn: false, source_url: "https://github.com/example/fixture/security/advisories/GHSA-aaaa-0001-0001", verified_at: null };
+  it("public table: priority, KEV, affected→patched, escaped text, no approval UI", async () => {
+    const { SecurityTable } = await import("@/components/SecurityView");
+    const html = renderToStaticMarkup(<SecurityTable rows={[row]} />);
+    expect(html).toContain("P0 실제 악용");
+    expect(html).toContain("CISA KEV 2099-02-12");
+    expect(html).toContain("&gt;= 9.1.0, &lt; 9.1.5 → 9.1.5");
+    expect(html).not.toContain("<script>");
+    expect(html).not.toContain("공개 상태");
+  });
+  it("admin table flags changed advisories", async () => {
+    const { SecurityTable } = await import("@/components/SecurityView");
+    const html = renderToStaticMarkup(<SecurityTable rows={[{ ...row, id: "a", approval: "approved" as const, changed_since_approval: true }]} admin selected={new Set()} toggle={() => {}} />);
+    expect(html).toContain("변경됨 · 재승인 필요");
+  });
+  it("query builder", async () => {
+    const { securityQuery } = await import("@/lib/security");
+    expect(securityQuery("public", { priority: "P0", q: "CVE" }, true)).toBe("/api/v1/public/security?priority=P0&q=CVE&format=csv");
+    expect(securityQuery("admin", { state: "changed" })).toBe("/api/v1/admin/security?state=changed");
+  });
+});

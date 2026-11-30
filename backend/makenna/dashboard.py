@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .db.models import JobRun, LifecycleRecord, Product, ProductVersion
 from .lifecycle import history as lh
+from .security import advisories as sec
 from .versions import releases as vr
 
 EOS_ALERT_DAYS = (30, 90, 180)
@@ -43,10 +44,12 @@ def view(session: Session, today: date) -> dict:
     eos = upcoming_eos(session, today)
     tracked = session.scalar(select(func.count(func.distinct(ProductVersion.product_id)))) or 0
     tracked_eos = session.scalar(select(func.count(func.distinct(LifecycleRecord.product_id)))) or 0
+    sec_sum = sec.summary(session, datetime.now(timezone.utc) - timedelta(days=7))
     return {
-        "metrics": {"tracked_products": max(tracked, tracked_eos), "new_releases_7d": new_releases,
+        "metrics": {"security_pending": sec_sum["pending"], "security_urgent_new": len(sec_sum["new_urgent"]),"tracked_products": max(tracked, tracked_eos), "new_releases_7d": new_releases,
                     "pending_approval": eos_pending + ver_pending, "eos_within_90d": sum(1 for e in eos if e["days_left"] <= 90)},
-        "pending": {"lifecycle": eos_pending, "versions": ver_pending},
+        "pending": {"lifecycle": eos_pending, "versions": ver_pending, "security": sec_sum["pending"]},
         "upcoming_eos": eos, "recent_runs": runs, "failed_sources": failed_sources,
-        "security": "보안 권고 수집은 로드맵 4단계에서 추가됩니다.",
+        "security": sec.summary(session, datetime.now(timezone.utc) - timedelta(days=7)),
+        "security_watch": sec.watch_state(session),
     }

@@ -170,6 +170,11 @@
 - API `GET /api/v1/admin/dashboard`, `GET /api/v1/admin/sources`, `POST /api/v1/admin/sources/test`.
 - 테스트(실제 실행): `pytest -q` **235 passed, 15 skipped**, `vitest` **36 passed**, E2E **35/35**.
 
+### 로드맵 4단계: 보안 권고 (2026-11-30, 브랜치 `feature/phase4-security`)
+- 출처: Kubernetes 공식 CVE 피드, 10개 프로젝트 GitHub 보안 권고, CISA KEV. 우선순위 P0~P3/미확인, 변경 추적(advisory_revisions), 승인 시점 snapshot 공개, 공개 취소, 보안 감시 on/off(15분, CronJob은 배포 승인 후). DB 0007. 문서 docs/17.
+- 화면: 공개 `/security`, 관리자 보안 권고, 작업 관리 보안 감시·수집 종류, 대시보드 긴급 권고, 출처 관리에 보안 출처·연결 테스트.
+- 테스트(실제 실행): `pytest -q` **240 passed, 27 skipped**, 실제 출처 점검 12/12(선택 실행), `vitest` **39 passed**, E2E **38/38**.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

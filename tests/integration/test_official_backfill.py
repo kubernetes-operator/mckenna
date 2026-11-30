@@ -177,7 +177,7 @@ def test_jobs_list_manual_and_scheduled(api, monkeypatch):
     assert manual["triggered_by"] == "admin-1" and manual["status"] == "succeeded"
     assert manual["products"]["kubernetes"]["ok"] and manual["products"]["kubernetes"]["added"] > 0
     assert r["last_scheduled"]["products"].keys() == {"rocky"}
-    assert "4단계" in r["pending_security"]
+    assert r["security_watch"]["enabled"] is False
 
 
 def test_jobs_list_admin_only_and_schedule_label(tmp_path, monkeypatch):

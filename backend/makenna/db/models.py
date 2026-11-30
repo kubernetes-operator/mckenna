@@ -17,6 +17,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     Integer,
     String,
@@ -395,3 +396,56 @@ class MailAttempt(Base):
     smtp_code: Mapped[int | None] = mapped_column(Integer, nullable=True)
     error: Mapped[str | None] = mapped_column(Text, nullable=True)
     __table_args__ = (UniqueConstraint("outbox_id", "attempt_no", name="uq_attempt_no"),)
+
+
+class Advisory(Base):  # 0007 — one row per (issuer, advisory_id); changes kept in advisory_revisions
+    __tablename__ = "advisories"
+    id: Mapped[uuid.UUID] = _pk()
+    issuer: Mapped[str] = mapped_column(String(64))  # kubernetes / github:<owner/repo>
+    advisory_id: Mapped[str] = mapped_column(String(64))  # CVE-... / GHSA-...
+    product_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("products.id"), nullable=True)
+    cves: Mapped[list] = mapped_column(JSON, default=list)
+    title: Mapped[str] = mapped_column(Text)
+    severity: Mapped[str | None] = mapped_column(String(16), nullable=True)  # critical/high/medium/low
+    cvss_vector: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    cvss_score: Mapped[float | None] = mapped_column(Float, nullable=True)
+    kev: Mapped[bool] = mapped_column(Boolean, default=False)  # CISA Known Exploited Vulnerabilities
+    kev_added: Mapped[date | None] = mapped_column(Date, nullable=True)
+    priority: Mapped[str] = mapped_column(String(8), default="pending")  # P0..P3 / pending
+    status: Mapped[str | None] = mapped_column(String(16), nullable=True)  # vendor status (fixed/open)
+    affected: Mapped[list] = mapped_column(JSON, default=list)  # [{package, range, patched}]
+    published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    vendor_updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_url: Mapped[str] = mapped_column(Text)
+    evidence_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("source_snapshots.id"), nullable=True)
+    content_hash: Mapped[str] = mapped_column(String(64))
+    first_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    last_seen_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    revised_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    # publication: the public page shows the snapshot taken at approval time (not later revisions)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    approved_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    published_snapshot: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    unpublished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (UniqueConstraint("issuer", "advisory_id", name="uq_advisories_issuer_id"),)
+
+
+class AdvisoryRevision(Base):  # 0007 — append-only change log of an advisory
+    __tablename__ = "advisory_revisions"
+    id: Mapped[uuid.UUID] = _pk()
+    advisory_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("advisories.id"))
+    content_hash: Mapped[str] = mapped_column(String(64))
+    previous_hash: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    changed: Mapped[list] = mapped_column(JSON, default=list)  # field names
+    observed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    evidence_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("source_snapshots.id"), nullable=True)
+
+
+class AppSetting(Base):  # 0007 — small operator toggles (e.g. security_watch)
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
