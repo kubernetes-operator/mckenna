@@ -11,6 +11,7 @@ from datetime import date
 from typing import Iterator, Literal
 
 from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Path as Path_
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
 from sqlalchemy import Engine, create_engine, select
@@ -27,6 +28,7 @@ from ..versions import releases as vr
 from .. import dashboard as dash
 from ..security import advisories as sec
 from ..compat import kubespray as ksp
+from ..reports import studio as rs
 from .. import sources as srcs
 from ..mail import outbox as ob
 from ..mail import recipients as rc
@@ -138,6 +140,21 @@ class SourceTestIn(BaseModel):
 class CompatActionIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
     note: str | None = Field(default=None, max_length=200)
+
+
+class ReportCreateIn(BaseModel):
+    kind: Literal["weekly", "security"]
+    advisory_ids: list[uuid.UUID] = Field(default=[], max_length=20)
+
+
+class ReportSaveIn(BaseModel):
+    base_revision_no: int = Field(ge=1)
+    edits: dict
+    note: str | None = Field(default=None, max_length=200)
+
+
+class RevisionIn(BaseModel):
+    revision_no: int = Field(ge=1)
 
 
 class WatchIn(BaseModel):
@@ -613,6 +630,111 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             raise HTTPException(404, "unknown source")
         audit(s, p, "source.test", f"source:{body.key}", {"ok": res["ok"]})
         return res
+
+    # ------------------------------------------------------------------ Report Studio / publications (Phase 6)
+    def _report(s: Session, rid: uuid.UUID):
+        rep = s.get(rs.Report, rid)
+        if rep is None:
+            raise HTTPException(404, "report not found")
+        return rep
+
+    def _studio(fn):
+        try:
+            return fn()
+        except rs.StudioError as exc:
+            raise HTTPException(409 if "conflict" in str(exc) or "이미" in str(exc) else 422, str(exc)) from exc
+
+    @app.get("/api/v1/admin/reports")
+    def list_reports(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        return {"items": rs.list_reports(s)}
+
+    @app.post("/api/v1/admin/reports", status_code=201)
+    def create_report(body: ReportCreateIn, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        """데이터로 초안 생성 (approved data only; facts locked)."""
+        rep = _studio(lambda: rs.create(s, body.kind, actor=p.subject, today=_today(), advisory_ids=body.advisory_ids))
+        audit(s, p, "report.create", f"report:{rep.id}", {"kind": body.kind, "issue_key": rep.issue_key})
+        return rs.report_view(s, rep)
+
+    @app.get("/api/v1/admin/reports/{rid}")
+    def get_report(rid: uuid.UUID, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        return rs.report_view(s, _report(s, rid))
+
+    @app.patch("/api/v1/admin/reports/{rid}/draft")
+    def save_report(rid: uuid.UUID, body: ReportSaveIn, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        rep = _report(s, rid)
+        rev = _studio(lambda: rs.save(s, rep, base_revision_no=body.base_revision_no, edits=body.edits, actor=p.subject,
+                                      note=body.note))
+        audit(s, p, "report.save", f"report:{rep.id}", {"revision_no": rev.revision_no})
+        return rs.report_view(s, rep)
+
+    @app.post("/api/v1/admin/reports/{rid}/restore")
+    def restore_report(rid: uuid.UUID, body: RevisionIn, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        rep = _report(s, rid)
+        rev = _studio(lambda: rs.restore(s, rep, body.revision_no, p.subject))
+        audit(s, p, "report.restore", f"report:{rep.id}", {"from": body.revision_no, "revision_no": rev.revision_no})
+        return rs.report_view(s, rep)
+
+    @app.post("/api/v1/admin/reports/{rid}/approve")
+    def approve_report(rid: uuid.UUID, body: RevisionIn, s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        rep = _report(s, rid)
+        _studio(lambda: rs.approve(s, rep, body.revision_no, p.subject))
+        audit(s, p, "report.approve", f"report:{rep.id}", {"revision_no": body.revision_no})
+        return rs.report_view(s, rep)
+
+    @app.post("/api/v1/admin/reports/{rid}/publish")
+    def publish_report(rid: uuid.UUID, body: RevisionIn, s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        """발행: HTML/Markdown(+PDF when Chromium is configured; >1 A4 page blocks) from one approved revision."""
+        rep = _report(s, rid)
+        pub = _studio(lambda: rs.publish(s, rep, body.revision_no, actor=p.subject, store=app.state.store,
+                                         chrome=rs.chromium()))
+        audit(s, p, "report.publish", f"publication:{pub.id}", {"slug": pub.slug, "revision_no": body.revision_no,
+                                                                 "pdf_pages": pub.pdf_pages})
+        return rs.report_view(s, rep)
+
+    @app.get("/api/v1/admin/reports/{rid}/preview.html", response_class=HTMLResponse)
+    def preview_report(rid: uuid.UUID, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        rep = _report(s, rid)
+        rev = rs.latest(s, rep)
+        return HTMLResponse(rs.pb.render_issue_html(rs.issue_content(rev.snapshot_manifest, rep), br.current_revision(s)),
+                            headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:"})
+
+    @app.get("/api/v1/admin/publications")
+    def admin_publications(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        return {"items": [rs.pub_view(s, x) for x in s.scalars(select(Publication).order_by(Publication.published_at.desc()))]}
+
+    @app.post("/api/v1/admin/publications/{pid}/withdraw")
+    def withdraw_publication(pid: uuid.UUID, s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
+        pub = s.get(Publication, pid)
+        if pub is None:
+            raise HTTPException(404, "publication not found")
+        if pub.withdrawn_at is None:
+            pub.withdrawn_at = rs.utcnow()
+        audit(s, p, "publication.withdraw", f"publication:{pub.id}", {"slug": pub.slug})
+        return rs.pub_view(s, pub)
+
+    @app.get("/api/v1/public/reports")
+    def public_reports(kind: Literal["weekly", "security"] | None = None, s: Session = Depends(db)):
+        return {"items": rs.public_list(s, kind)}
+
+    @app.get("/api/v1/public/reports/{slug}")
+    def public_report(slug: str = Path_(max_length=128, pattern=r"^[a-z0-9-]+$"), s: Session = Depends(db)):
+        d = rs.public_detail(s, slug)
+        if d is None:
+            raise HTTPException(404, "not found")
+        return d
+
+    @app.get("/api/v1/public/reports/{slug}/{fmt}")
+    def public_report_file(fmt: Literal["html", "md", "pdf"], slug: str = Path_(max_length=128, pattern=r"^[a-z0-9-]+$"),
+                           s: Session = Depends(db)):
+        pub = s.scalar(select(Publication).where(Publication.slug == slug, Publication.withdrawn_at.is_(None)))
+        key = getattr(pub, f"{fmt}_key", None) if pub else None
+        if not key:
+            raise HTTPException(404, "not found")
+        media = {"html": "text/html; charset=utf-8", "md": "text/markdown; charset=utf-8", "pdf": "application/pdf"}[fmt]
+        headers = {"Content-Disposition": f'{"inline" if fmt == "html" else "attachment"}; filename="{slug}.{fmt}"'}
+        if fmt == "html":
+            headers["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'; img-src data: https:"
+        return Response(app.state.store.get(key), media_type=media, headers=headers)
 
     # ------------------------------------------------------------------ Kubespray compatibility (Phase 3)
     @app.get("/api/v1/admin/compatibility")

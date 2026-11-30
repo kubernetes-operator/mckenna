@@ -244,3 +244,29 @@ describe("Kubespray compatibility (Phase 3)", () => {
     expect(html).toContain("9.37.0");
   });
 });
+
+describe("Report Studio (Phase 6)", () => {
+  const m = { kind: "weekly" as const, issue_label: "ISSUE 2099-W11", title: "T", period: ["2099-03-04", "2099-03-10"] as [string, string],
+    blocks: [{ key: "topic", type: "topic" as const, heading: "01", title: "<i>x</i>", summary: "s" },
+      { key: "platform", type: "table" as const, heading: "02", note: "", columns: ["제품", "버전"],
+        rows: [{ cells: ["Kubernetes", "9.2.1"], source_url: "https://github.com/k/k/releases/tag/v9.2.1", include: true },
+               { cells: ["Hidden", "0"], source_url: "javascript:x", include: false }] },
+      { key: "foot", type: "foot" as const }] };
+  it("edits payload carries only wording, selection and order", async () => {
+    const { editsFrom, moveBlock } = await import("@/lib/reports");
+    const e = editsFrom(m) as { order: string[]; blocks: Record<string, unknown>[] };
+    expect(e.order).toEqual(["topic", "platform", "foot"]);
+    expect(e.blocks[1]).toEqual({ key: "platform", note: "", include: [true, false] });
+    expect(JSON.stringify(e)).not.toContain("9.2.1");  // facts are never sent
+    expect(moveBlock(m, "platform", -1).blocks.map((b) => b.key)).toEqual(["platform", "topic", "foot"]);
+    expect(moveBlock(m, "platform", 1)).toBe(m);  // foot stays last
+  });
+  it("paper renders included rows only, escaped", async () => {
+    const { Paper } = await import("@/components/Paper");
+    const html = renderToStaticMarkup(<Paper m={m} />);
+    expect(html).toContain("&lt;i&gt;x&lt;/i&gt;");
+    expect(html).toContain("9.2.1");
+    expect(html).not.toContain("Hidden");
+    expect(html).toContain("TECH WEEKLY");
+  });
+});

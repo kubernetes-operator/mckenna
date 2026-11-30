@@ -195,6 +195,22 @@ async function main() {
   await goto("/compatibility");
   check("공개 Kubespray 호환성 화면", await waitFor(async () => (await text()).includes("릴리스 태그별 기본 구성")));
 
+  // 6h. Report Studio: weekly draft -> edit topic -> save -> approve -> publish -> 발행 이력 + 공개 아카이브
+  await goto("/admin/report-studio");
+  await waitFor(async () => (await text()).includes("주간 초안 생성"));
+  await click("주간 초안 생성");
+  check("주간 초안 생성(승인된 데이터)", await waitFor(async () => (await text()).includes("콘텐츠 블록") && (await text()).includes("토픽 제목을 입력하세요")));
+  await fill("#tTitle", "E2E 주간 토픽 (FIXTURE)");
+  await fill("#tSummary", "가".repeat(100));
+  await click("초안 저장");
+  check("초안 저장 → 수정본 2", await waitFor(async () => (await text()).includes("수정본 2")));
+  await click("승인");
+  check("승인", await waitFor(async () => (await text()).includes("승인됨")));
+  await click("발행");
+  check("발행(확인 창)", await waitFor(async () => (await text()).includes("발행됨")), dialogs.at(-1) ?? "no dialog");
+  await goto("/admin/publications");
+  check("발행 이력에 공개 중", await waitFor(async () => (await text()).includes("E2E") || (await text()).includes("공개 중")));
+
   // 7. logout
   await goto("/admin/dashboard");
   await waitFor(async () => (await text()).includes("로그아웃"));
