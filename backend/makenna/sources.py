@@ -1,0 +1,121 @@
+"""출처 관리 (F13): configured official sources, last success/failure, last snapshot, safe connection test.
+
+The list comes from the collectors' own catalogs (not from user input), so a connection test can
+only reach a known official URL (no SSRF via this screen). Tests fetch + parse but store nothing.
+"""
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+from typing import Callable
+
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from .db.models import JobRun, LifecycleBackfillRun, Source, SourceSnapshot
+from .lifecycle import manual as lm
+from .lifecycle import official as lo
+from .versions import releases as vr
+
+
+@dataclass(frozen=True)
+class CatalogSource:
+    key: str  # "<job>:<product>"
+    job: str  # eos / versions
+    product: str
+    name: str
+    kind: str  # lifecycle / release
+    method: str
+    url: str  # fetched URL
+    page: str  # human page to open (official site)
+    terms: str
+
+
+def catalog(enabled_eos: list[str]) -> list[CatalogSource]:
+    out = []
+    for slug, (urls, _parser) in lo.SOURCES.items():
+        info = lo.CATALOG[slug]
+        for u in urls:
+            out.append(CatalogSource(f"eos:{slug}", "eos", slug, info.name, "lifecycle", "공식 페이지(HTML)", u, u,
+                                     info.terms))
+    for slug in lo.MANUAL_ONLY:
+        info = lo.CATALOG[slug]
+        out.append(CatalogSource(f"manual:{slug}", "manual", slug, info.name, "lifecycle", "직접 입력(자동 수집 안 함)",
+                                 "", lm.CHECK_PAGES[slug], info.terms))
+    for slug, p in vr.CATALOG.items():
+        out.append(CatalogSource(f"versions:{slug}", "versions", slug, p.name, "release", "GitHub API",
+                                 vr.releases_url(p), f"https://github.com/{p.repo}/releases", "GitHub API terms"))
+    return out
+
+
+def _last_failures(session: Session) -> dict[str, str]:
+    """key -> latest error message, from the most recent run that included the source."""
+    out: dict[str, str] = {}
+    seen: set[str] = set()
+    eos = session.scalars(select(LifecycleBackfillRun).order_by(LifecycleBackfillRun.started_at.desc()).limit(30))
+    for run in eos:
+        for slug, by_src in (run.source_coverage or {}).items():
+            k = f"eos:{slug}"
+            if k in seen:
+                continue
+            seen.add(k)
+            err = next((v.get("error") for v in by_src.values() if v.get("error")), None)
+            if err:
+                out[k] = err
+    for run in session.scalars(select(JobRun).order_by(JobRun.started_at.desc()).limit(30)):
+        for slug, v in ((run.summary or {}).get("products") or {}).items():
+            k = f"{run.job_type}:{slug}"
+            if k in seen:
+                continue
+            seen.add(k)
+            if not v.get("ok", True):
+                out[k] = v.get("error") or "failed"
+    return out
+
+
+def view(session: Session, enabled_eos: list[str]) -> list[dict]:
+    fails = _last_failures(session)
+    rows = []
+    for c in catalog(enabled_eos):
+        src = session.scalar(select(Source).where(Source.url == c.url)) if c.url else None
+        snap = None
+        if src is not None:
+            snap = session.scalar(select(SourceSnapshot).where(SourceSnapshot.source_id == src.id)
+                                  .order_by(SourceSnapshot.retrieved_at.desc()).limit(1))
+        enabled = (c.job == "eos" and c.product in enabled_eos) or c.job == "versions"
+        rows.append({
+            "key": c.key, "job": c.job, "product": c.product, "name": c.name, "kind": c.kind, "method": c.method,
+            "page": c.page, "terms": c.terms, "enabled": enabled if c.job != "manual" else False,
+            "last_success": src.last_success.isoformat() if src is not None and src.last_success else None,
+            "last_snapshot": {"retrieved_at": snap.retrieved_at.isoformat(), "sha256": snap.hash,
+                              "http_status": snap.http_status} if snap is not None else None,
+            "last_error": fails.get(c.key),
+            "testable": c.job in ("eos", "versions"),
+        })
+    return rows
+
+
+def test(key: str, *, eos_fetch: Callable = lo.fetch_official, gh_fetch: Callable = vr.fetch_github) -> dict:
+    """Fetch + parse one catalog source without storing anything."""
+    job, _, slug = key.partition(":")
+    t0 = time.monotonic()
+    try:
+        if job == "eos" and slug in lo.SOURCES:
+            urls, parser = lo.SOURCES[slug]
+            n = 0
+            for u in urls:
+                f = eos_fetch(u)
+                n += len(parser(f))
+        elif job == "versions" and slug in vr.CATALOG:
+            p = vr.CATALOG[slug]
+            f = gh_fetch(vr.releases_url(p))
+            n = len(vr.parse_releases(f, p))
+        else:
+            raise KeyError(key)
+    except KeyError:
+        raise
+    except (lo.SourceError, ValueError) as exc:
+        return {"key": key, "ok": False, "error": f"{type(exc).__name__}: {str(exc)[:200]}",
+                "ms": int((time.monotonic() - t0) * 1000)}
+    return {"key": key, "ok": True, "http_status": f.status, "bytes": len(f.body), "parsed": n,
+            "ms": int((time.monotonic() - t0) * 1000)}

@@ -169,6 +169,14 @@ async function main() {
   await goto("/versions");
   check("공개 버전 추적 화면(승인 UI 없음)", await waitFor(async () => { const t = await text(); return t.includes("추적 제품") && !t.includes("모두 승인"); }));
 
+  // 6e. 대시보드 + 출처 관리 (connection test is not clicked: no live fetch in E2E)
+  await goto("/admin/dashboard");
+  check("대시보드: 승인 대기·다가오는 EOS·최근 수집", await waitFor(async () => { const t = await text();
+    return t.includes("승인 대기") && t.includes("다가오는 EOS") && t.includes("최근 수집"); }));
+  await goto("/admin/sources");
+  check("출처 관리: 공식 출처 목록·연결 테스트 버튼", await waitFor(async () => { const t = await text();
+    return t.includes("공식 출처 관리") && t.includes("연결 테스트") && t.includes("직접 입력"); }));
+
   // 7. logout
   await goto("/admin/dashboard");
   await waitFor(async () => (await text()).includes("로그아웃"));
