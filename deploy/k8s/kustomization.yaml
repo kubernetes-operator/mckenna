@@ -1,0 +1,21 @@
+# Makenna on Kubernetes (synced by Argo CD: deploy/argocd/mckenna.yaml).
+# Secrets are NOT in git: create Secret `mckenna-env` with deploy/k8s/create-secret.sh first.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: mckenna
+labels:
+  - pairs: {app.kubernetes.io/part-of: mckenna}
+    includeSelectors: false
+resources:
+  - configmap.yaml
+  - postgres.yaml
+  - api.yaml
+  - web.yaml
+  - httproute.yaml
+images:
+  - name: makenna-api
+    newName: registry.local.cloud:5000/mckenna/api
+    newTag: "TAG"
+  - name: makenna-web
+    newName: registry.local.cloud:5000/mckenna/web
+    newTag: "TAG"

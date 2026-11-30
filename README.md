@@ -9,6 +9,7 @@
 ## 확인 · 배포
 - 확인: `scripts/verify.sh [--e2e] [--docker] [--live]`
 - 다른 서버 배포(Docker Compose): `docs/14-deploy.md`
+- Kubernetes(Argo CD) 배포: `docs/15-k8s-argocd.md`
 
 ## 시작
 1. `mockups/playce-tech-intelligence-v0.3.html`을 브라우저에서 열어 승인 UI를 확인한다.

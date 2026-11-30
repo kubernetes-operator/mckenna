@@ -68,3 +68,8 @@
 - 배포 방식: Docker 이미지(API·웹) + Docker Compose(PostgreSQL 포함). Kubernetes/Helm은 이후(랩 설치는 승인 필요).
 - 컨테이너용 `.env`는 운영자가 `scripts/init_env.py --docker`로 생성(에이전트는 실제 `.env`를 만들지 않음). 쿠키 Secure 기본 true, 웹은 기본 127.0.0.1에만 공개, API는 외부 포트 없음.
 - 레지스트리 push는 외부 시스템 쓰기라 승인 후 운영자가 실행. 문서: docs/14-deploy.md.
+
+## 2026-11-30 배포 위치: Kubernetes + Argo CD
+- 사용자 요청: Kubernetes(Argo CD) 또는 Linux 서버 중 적절한 곳에 배포해 직접 확인.
+- 결정: 클러스터의 다른 앱과 같은 방식으로 Kubernetes에 배포(GitHub `deploy/k8s` → Argo CD 자동 동기화, 사내 레지스트리 `registry.local.cloud:5000/mckenna`, NFS PVC, 공용 Gateway HTTPRoute). Helm 대신 kustomize(다른 앱과 동일한 평문 manifest 방식). Linux 서버용은 docs/14 Compose.
+- 비밀값은 git·Argo CD에 넣지 않고 운영자가 `create-secret.sh`로 Secret 생성. 이미지 푸시·Application 등록은 승인 후. 공개 호스트(DNS·공용 인증서)는 담당자 결정, 그 전에는 port-forward로 확인.
