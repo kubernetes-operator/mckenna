@@ -1,0 +1,23 @@
+# Non-secret settings (same defaults as scripts/init_env.py --docker). Secrets live in Secret mckenna-env.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mckenna-config
+data:
+  TZ: Asia/Seoul
+  AUTO_PUBLISH: "false"
+  EOS_HISTORY_YEARS: "5"
+  MAKENNA_LIFECYCLE_SOURCES: kubernetes,rocky,ubuntu
+  MAKENNA_OBJECT_DIR: /data/objects
+  MAKENNA_USERS_FILE: /data/secrets/users
+  MAKENNA_SESSION_TTL_SECONDS: "28800"
+  # https via the shared gateway, or http://localhost through kubectl port-forward
+  MAKENNA_COOKIE_SECURE: "true"
+  MAKENNA_TRUSTED_PROXIES: ""
+  MAKENNA_API_RATE_PER_MINUTE: "600"
+  MAIL_ENABLED: "false"
+  MAIL_AUTO_SEND: "false"
+  MAIL_TRANSPORT: mock
+  MAKENNA_ALLOW_REAL_MAIL: "false"
+  MAKENNA_ALLOW_DESTRUCTIVE_DOWNGRADE: "false"
+  LLM_PROVIDER: mock

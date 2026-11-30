@@ -1,4 +1,3 @@
 # Kubernetes deployment
 
-구현 예정. 현재 배포 방법은 Docker Compose(`deploy/docker-compose/compose.app.yaml`, `docs/14-deploy.md`).
-이미지는 `deploy/docker/*.Dockerfile`을 그대로 사용할 수 있다.
+Kubernetes 배포는 Helm 대신 kustomize(`deploy/k8s`) + Argo CD(`deploy/argocd/mckenna.yaml`)로 한다. 절차는 `docs/15-k8s-argocd.md`.

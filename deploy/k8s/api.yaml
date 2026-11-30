@@ -1,0 +1,69 @@
+# Service is named `api` so the web image (built with MAKENNA_API_ORIGIN=http://api:8000) works unchanged.
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+spec:
+  selector: {app.kubernetes.io/name: mckenna-api}
+  ports: [{name: http, port: 8000, targetPort: 8000}]
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mckenna-data   # users file (rewritten on password change) + stored objects
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: nfs-nas-sc-main
+  resources: {requests: {storage: 1Gi}}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: api
+spec:
+  replicas: 1                     # file login + in-memory throttling assume a single API process
+  strategy: {type: Recreate}      # RWO volume; never two writers of the users file
+  selector:
+    matchLabels: {app.kubernetes.io/name: mckenna-api}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: mckenna-api}
+    spec:
+      securityContext: {fsGroup: 10001}
+      initContainers:
+        - name: prepare-data      # NFS volume: create dirs owned by the app user
+          image: makenna-api
+          securityContext: {runAsUser: 0}
+          command: ["sh", "-c", "mkdir -p /data/secrets /data/objects && chown -R 10001:10001 /data && chmod 700 /data/secrets"]
+          volumeMounts: [{name: data, mountPath: /data}]
+        - name: migrate           # additive Alembic migrations; safe to re-run
+          image: makenna-api
+          command: ["alembic", "upgrade", "head"]
+          envFrom:
+            - configMapRef: {name: mckenna-config}
+            - secretRef: {name: mckenna-env}
+      containers:
+        - name: api
+          image: makenna-api
+          envFrom:
+            - configMapRef: {name: mckenna-config}
+            - secretRef: {name: mckenna-env}
+          ports: [{containerPort: 8000, name: http}]
+          readinessProbe:
+            httpGet: {path: /healthz, port: http}
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: {path: /healthz, port: http}
+            initialDelaySeconds: 20
+            periodSeconds: 20
+          resources:
+            requests: {cpu: 50m, memory: 192Mi}
+            limits: {memory: 768Mi}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 10001
+            allowPrivilegeEscalation: false
+          volumeMounts: [{name: data, mountPath: /data}]
+      volumes:
+        - name: data
+          persistentVolumeClaim: {claimName: mckenna-data}

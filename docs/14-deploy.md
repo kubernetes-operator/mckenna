@@ -98,6 +98,6 @@ server {
 IP 기준 로그인 제한을 프록시 뒤에서 쓰려면 docs/10의 `MAKENNA_TRUSTED_PROXIES` 설명을 따른다.
 
 ## 6. 아직 없는 것
-- Kubernetes(Helm) 배포: `deploy/helm`은 예정. 랩 클러스터 설치는 조직 규칙상 대상·네임스페이스를 승인받은 뒤 진행.
+- Kubernetes 배포: `docs/15-k8s-argocd.md`(kustomize + Argo CD).
 - 정기 EOS 수집(cron/worker) 컨테이너: 현재는 관리자 화면의 `Backfill 실행` 또는 `docker compose -f compose.app.yaml run --rm api python -m makenna.lifecycle.official`.
 - Sendmail: 이미지에 포함하지 않음(메일은 모의 발송). 실제 발송은 MTA 결정·승인 후(docs/11).

@@ -1,0 +1,22 @@
+# Argo CD Application (same pattern as the cluster's other apps). Apply once:
+#   kubectl apply -f deploy/argocd/mckenna.yaml
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mckenna
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/kubernetes-operator/mckenna.git
+    targetRevision: main
+    path: deploy/k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mckenna
+  syncPolicy:
+    automated: {prune: true, selfHeal: true}
+    retry:
+      limit: 3
+      backoff: {duration: 10s, factor: 2, maxDuration: 3m}
+    syncOptions: [CreateNamespace=true, ApplyOutOfSyncOnly=true]
