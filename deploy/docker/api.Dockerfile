@@ -4,8 +4,13 @@
 FROM python:3.14.4-slim-trixie
 
 ENV PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1 PIP_NO_CACHE_DIR=1 PIP_DISABLE_PIP_VERSION_CHECK=1 \
-    TZ=Asia/Seoul PYTHONPATH=/app/backend
+    TZ=Asia/Seoul PYTHONPATH=/app/backend MAKENNA_CHROMIUM=/usr/bin/chromium
 WORKDIR /app
+
+# Headless Chromium + Korean fonts: publication PDF and the A4 one-page check (docs/05, docs/19)
+RUN apt-get update \
+ && apt-get install -y --no-install-recommends chromium fonts-noto-cjk \
+ && rm -rf /var/lib/apt/lists/*
 
 COPY backend/requirements.txt backend/requirements.txt
 RUN pip install -r backend/requirements.txt

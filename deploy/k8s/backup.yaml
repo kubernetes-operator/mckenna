@@ -1,0 +1,61 @@
+# 매일 03:30 KST: PostgreSQL dump + app data (users file, logos, source copies) to PVC mckenna-backup.
+# Keeps the newest 14 of each (older files written by this job are removed). Restore: docs/21-ops.md.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: mckenna-backup
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: nfs-nas-sc-main
+  resources: {requests: {storage: 5Gi}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: db-backup
+spec:
+  schedule: "30 3 * * *"
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: mckenna-backup}
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: backup
+              image: postgres:17-alpine
+              env:
+                - {name: PGHOST, value: postgres}
+                - {name: PGUSER, value: makenna}
+                - {name: PGDATABASE, value: makenna}
+                - name: PGPASSWORD
+                  valueFrom: {secretKeyRef: {name: mckenna-env, key: POSTGRES_PASSWORD}}
+              command:
+                - sh
+                - -ec
+                - |
+                  umask 077
+                  ts=$(date +%Y%m%d-%H%M)
+                  pg_dump -Fc -f /backup/makenna-$ts.dump.part && mv /backup/makenna-$ts.dump.part /backup/makenna-$ts.dump
+                  tar czf /backup/appdata-$ts.tgz.part -C /data . && mv /backup/appdata-$ts.tgz.part /backup/appdata-$ts.tgz
+                  ls -1t /backup/makenna-*.dump | tail -n +15 | xargs -r rm -f
+                  ls -1t /backup/appdata-*.tgz | tail -n +15 | xargs -r rm -f
+                  ls -l /backup
+              resources:
+                requests: {cpu: 50m, memory: 64Mi}
+                limits: {memory: 512Mi}
+              volumeMounts:
+                - {name: backup, mountPath: /backup}
+                - {name: data, mountPath: /data, readOnly: true}
+          volumes:
+            - name: backup
+              persistentVolumeClaim: {claimName: mckenna-backup}
+            - name: data
+              persistentVolumeClaim: {claimName: mckenna-data}

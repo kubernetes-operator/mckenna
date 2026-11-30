@@ -13,6 +13,8 @@ resources:
   - web.yaml
   - collector.yaml
   - security-watch.yaml
+  - backup.yaml
+  - servicemonitor.yaml
   - httproute.yaml
 images:
   - name: makenna-api

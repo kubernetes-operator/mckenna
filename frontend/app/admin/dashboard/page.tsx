@@ -11,6 +11,7 @@ interface Dash {
   metrics: { tracked_products: number; new_releases_7d: number; pending_approval: number; eos_within_90d: number; security_pending: number; security_urgent_new: number };
   pending: { lifecycle: number; versions: number; security: number };
   security_watch: { enabled: boolean };
+  stale_jobs: { job: string; last_success: string | null; last_status: string | null }[];
   upcoming_eos: { product: string; branch: string; phase: string; end_date: string; precision: string; days_left: number; bucket: number; source_url: string | null }[];
   recent_runs: JobRun[];
   failed_sources: string[];
@@ -56,6 +57,8 @@ export default function AdminDashboard() {
           <div className="line"><Link href="/admin/lifecycle">EOS 승인 대기 {v(d?.pending.lifecycle)}건</Link></div>
           <div className="line"><Link href="/admin/versions">버전 승인 대기 {v(d?.pending.versions)}건</Link></div>
           <div className="line">{d?.failed_sources.length ? <Link href="/admin/sources">최근 수집 실패 출처: {d.failed_sources.join(", ")}</Link> : <span className="muted">최근 수집 실패 없음</span>}</div>
+          {(d?.stale_jobs ?? []).map((j) => <div className="line" key={j.job}><span className="tag urgent">정기 수집 지연</span>{" "}
+            <Link href="/admin/jobs">{jobLabel[j.job] ?? j.job}: 마지막 성공 {j.last_success ? formatRunTime(j.last_success) : "없음"}</Link></div>)}
           <div className="line"><Link href="/admin/security">보안 권고 승인 대기 {v(d?.pending.security)}건</Link></div>
           {(d?.security.new_urgent ?? []).map((a) => {
             const href = safeEvidenceUrl(a.source_url);

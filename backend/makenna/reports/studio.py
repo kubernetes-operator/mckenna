@@ -329,8 +329,10 @@ def pdf_of(html: str, chrome: str) -> tuple[bytes, int]:
     with tempfile.TemporaryDirectory() as d:
         src, out = Path(d) / "issue.html", Path(d) / "issue.pdf"
         src.write_text(html, encoding="utf-8")
-        subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--no-pdf-header-footer",
-                        f"--print-to-pdf={out}", src.as_uri()], check=True, capture_output=True, timeout=120)
+        subprocess.run([chrome, "--headless", "--no-sandbox", "--disable-gpu", "--disable-dev-shm-usage",
+                        "--no-pdf-header-footer", f"--user-data-dir={Path(d) / 'profile'}",
+                        f"--print-to-pdf={out}", src.as_uri()], check=True, capture_output=True, timeout=120,
+                       env={**os.environ, "HOME": d})  # non-root container: profile + HOME in the temp dir
         data = out.read_bytes()
     return data, len(re.findall(rb"/Type\s*/Page(?!s)", data))
 

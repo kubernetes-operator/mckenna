@@ -200,6 +200,12 @@
 - AI 게이트웨이(`makenna/ai/gateway.py`): mock 기본, anthropic(공식 SDK 2.14.0, structured outputs, 서버측 fallback). 입력=리포트의 승인된 사실만, 출력 스키마 검증 + 근거 없는 버전·날짜·ID 거부 + 100자평 길이 검사. 제안만 하고 자동 적용 안 함. 호출 기록 `ai_executions`(DB 0010). 리포트 편집 화면 `선택 블록 AI 재생성`·`적용`. 문서 docs/20.
 - 테스트(실제 실행): `pytest -q` **252 passed, 28 skipped**(실제 Claude 호출 없음: mock과 가짜 SDK 클라이언트로 요청 형태·거부·거절 처리 확인), E2E **50/50**.
 
+### 로드맵 7단계: 운영 안정화 (2026-11-30, 브랜치 `feature/phase7-ops`)
+- API 이미지에 Chromium+Noto CJK → 운영에서도 PDF 생성·A4 1장 검사(컨테이너 비root 실측 1쪽). api 메모리 한도 1.5Gi.
+- 백업 CronJob `db-backup`(03:30 KST, pg_dump + app data, 14개 보관, PVC `mckenna-backup`), 복구 절차 docs/21.
+- `/metrics`(내부 전용) + ServiceMonitor(cluster Prometheus), 대시보드 "정기 수집 지연" 경고(36시간).
+- 테스트(실제 실행): `pytest -q` **254 passed, 28 skipped**, E2E **50/50**, 컨테이너 점검 **9/9**.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

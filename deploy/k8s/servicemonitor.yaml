@@ -1,0 +1,13 @@
+# Cluster Prometheus (monitoring/prometheus-stack) scrapes /metrics of the api Service every minute.
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: mckenna-api
+  labels: {release: prometheus-stack}
+spec:
+  selector:
+    matchLabels: {app.kubernetes.io/name: mckenna-api}
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 60s
