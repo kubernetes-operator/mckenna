@@ -45,6 +45,7 @@ class Settings:
     trusted_proxies: str = ""  # MAKENNA_TRUSTED_PROXIES: peers whose X-Forwarded-For is honoured (default none)
     api_rate_per_minute: int = 600  # MAKENNA_API_RATE_PER_MINUTE per client IP; 0 disables
     lifecycle_sources: str = ""  # MAKENNA_LIFECYCLE_SOURCES: official EOS sources to fetch ("all" / list / empty=off)
+    collect_schedule: str = ""  # MAKENNA_COLLECT_SCHEDULE: human-readable schedule of the periodic collector (display only)
     object_dir: str = ""  # MAKENNA_OBJECT_DIR: local object store (logos, source snapshots); empty = in-memory
 
     @classmethod
@@ -75,4 +76,5 @@ class Settings:
             api_rate_per_minute=_int("MAKENNA_API_RATE_PER_MINUTE", 600),
             lifecycle_sources=os.environ.get("MAKENNA_LIFECYCLE_SOURCES", "").strip(),
             object_dir=os.environ.get("MAKENNA_OBJECT_DIR", "").strip(),
+            collect_schedule=os.environ.get("MAKENNA_COLLECT_SCHEDULE", "").strip()[:100],
         )

@@ -158,6 +158,11 @@ async function main() {
   await sleep(800);
   check("공개 취소 후 공개 화면에서 사라짐", !(await text()).includes("FIXTURE Maintenance support"));
 
+  // 6c. 작업 관리: schedule card, "지금 수집" button, run history includes the manual run from step 5
+  await goto("/admin/jobs");
+  check("작업 관리: 정기 일정·지금 수집·수집 이력", await waitFor(async () => { const t = await text();
+    return t.includes("정기 수집 일정") && t.includes("지금 수집") && t.includes("수동 (지금 수집)"); }));
+
   // 7. logout
   await goto("/admin/dashboard");
   await waitFor(async () => (await text()).includes("로그아웃"));

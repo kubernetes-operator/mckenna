@@ -1,0 +1,43 @@
+# 정기 자동 수집: official EOS sources, daily 06:00 KST (shown in 작업 관리 as MAKENNA_COLLECT_SCHEDULE).
+# Manual "지금 수집" stays available in the admin screen for urgent cases. New/changed facts still
+# need admin approval before they are public.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: collector
+spec:
+  schedule: "0 6 * * *"
+  timeZone: Asia/Seoul
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1               # no retry loop against vendor sites
+      activeDeadlineSeconds: 600
+      ttlSecondsAfterFinished: 604800
+      template:
+        metadata:
+          labels: {app.kubernetes.io/name: mckenna-collector}
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: collector
+              image: makenna-api
+              command: ["python", "-m", "makenna.lifecycle.official", "--mode", "incremental", "--triggered-by", "scheduler"]
+              envFrom:
+                - configMapRef: {name: mckenna-config}
+                - secretRef: {name: mckenna-env}
+              resources:
+                requests: {cpu: 50m, memory: 128Mi}
+                limits: {memory: 512Mi}
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 10001
+                allowPrivilegeEscalation: false
+              volumeMounts:   # raw copies of openly licensed pages only; no access to the users file
+                - {name: data, mountPath: /data/objects, subPath: objects}
+          volumes:
+            - name: data
+              persistentVolumeClaim: {claimName: mckenna-data}

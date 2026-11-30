@@ -159,3 +159,34 @@ def test_live_official_sources(product):
         assert obs
         for x in obs:
             x.validate()
+
+
+def test_jobs_list_manual_and_scheduled(api, monkeypatch):
+    c, engine, calls, app = api
+    from makenna.lifecycle.history import run_backfill
+    job(c, "manual-run-0001", ["kubernetes"])  # "지금 수집" button
+    with Session(engine) as s:  # what the CronJob does (python -m makenna.lifecycle.official --triggered-by scheduler)
+        adapters = o.build_adapters(s, ["rocky"], None, app.state.lifecycle_fetch)
+        run_backfill(s, adapters=adapters, products=["rocky"], today=TODAY, mode="incremental",
+                     triggered_by=o.SCHEDULER, idempotency_key="scheduler-0001")
+        s.commit()
+    r = c.get("/api/v1/admin/jobs", headers=ADMIN).json()
+    assert r["sources"] == list(o.AUTO_SOURCES)
+    assert [x["trigger"] for x in r["runs"]] == ["scheduled", "manual"]  # newest first
+    manual = r["runs"][1]
+    assert manual["triggered_by"] == "admin-1" and manual["status"] == "succeeded"
+    assert manual["products"]["kubernetes"]["ok"] and manual["products"]["kubernetes"]["added"] > 0
+    assert r["last_scheduled"]["products"].keys() == {"rocky"}
+    assert "4단계" in r["pending_security"]
+
+
+def test_jobs_list_admin_only_and_schedule_label(tmp_path, monkeypatch):
+    monkeypatch.setenv("MAKENNA_COLLECT_SCHEDULE", "매일 06:00 (KST)")
+    engine = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
+    Base.metadata.create_all(engine)
+    app = create_app(engine, settings=Settings.from_env(), today=lambda: TODAY)
+    app.state.token_verifier = {"t-admin": Principal("admin-1", "admin"), "t-ed": Principal("ed", "editor")}.get
+    c = TestClient(app)
+    assert c.get("/api/v1/admin/jobs", headers={"Authorization": "Bearer t-ed"}).status_code == 403
+    r = c.get("/api/v1/admin/jobs", headers=ADMIN).json()
+    assert r["schedule"] == "매일 06:00 (KST)" and r["runs"] == [] and r["last_scheduled"] is None

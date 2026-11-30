@@ -8,6 +8,7 @@ data:
   AUTO_PUBLISH: "false"
   EOS_HISTORY_YEARS: "5"
   MAKENNA_LIFECYCLE_SOURCES: kubernetes,rocky,ubuntu
+  MAKENNA_COLLECT_SCHEDULE: "매일 06:00 (KST)"   # must match collector.yaml schedule (display only)
   MAKENNA_OBJECT_DIR: /data/objects
   MAKENNA_USERS_FILE: /data/secrets/users
   MAKENNA_SESSION_TTL_SECONDS: "28800"

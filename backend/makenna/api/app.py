@@ -458,6 +458,16 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
                 "source_url": rec.evidence_url}
 
     # ------------------------------------------------------------------ jobs: lifecycle backfill
+    @app.get("/api/v1/admin/jobs")
+    def list_jobs(limit: int = Query(default=20, ge=1, le=100), s: Session = Depends(db),
+                  p: Principal = Depends(require("admin"))):
+        """작업 관리: collection targets, the periodic schedule and recent runs (manual + scheduled)."""
+        runs = lh.recent_runs(s, limit)
+        last_sched = next((r for r in runs if r["trigger"] == "scheduled"), None)
+        return {"sources": app.state.lifecycle_sources, "schedule": settings.collect_schedule or None,
+                "last_scheduled": last_sched, "runs": runs,
+                "pending_security": "보안 권고 수집은 로드맵 4단계에서 이 화면에 추가됩니다."}
+
     @app.post("/api/v1/admin/jobs", status_code=202)
     def create_job(body: JobIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
         try:

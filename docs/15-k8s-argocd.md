@@ -13,6 +13,7 @@
 | Deployment `web` | `registry.local.cloud:5000/mckenna/web:<tag>` |
 | ConfigMap `mckenna-config` | 메일 OFF·모의 발송, 자동 공개 OFF, EOS 자동 수집 kubernetes·rocky·ubuntu |
 | Secret `mckenna-env` | **git에 없음.** 운영자가 `deploy/k8s/create-secret.sh`로 생성(무작위 값, 출력 안 함) |
+| CronJob `collector` | 정기 자동 수집 매일 06:00 KST (동시 실행 금지, 재시도 1회, 10분 제한). 수동 수집은 관리자 > 작업 관리 |
 | HTTPRoute `mckenna-route` | 공용 `default/gateway`, 호스트 `newsletter.studiobasa.com` |
 | Argo CD Application | `deploy/argocd/mckenna.yaml` (main 브랜치 `deploy/k8s`, 자동 동기화) |
 
