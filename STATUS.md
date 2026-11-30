@@ -139,6 +139,11 @@
 - 승인 후 실행: 이미지 푸시(`registry.local.cloud:5000/mckenna/*:d20695944d45`), Argo CD 등록, 공용 인증서에 `newsletter.studiobasa.com` 추가.
 - 확인(실제 실행): Argo CD Synced/Healthy, Pod 3개 Running, DB `0005_lifecycle_unpublish`, 계정 파일 `admin`(must_change), `https://newsletter.studiobasa.com/login` 200, 공개 EOS API 200(승인 전이라 0건), 잘못된 로그인 401, 기존 도메인 https 200 유지.
 
+### 로그인 잠금 남은 시간 표시 (2026-11-30, 브랜치 `feature/login-lock-time`)
+- 429 응답에 `Retry-After`·`detail.retry_after`(정확한 남은 초), 로그인 화면 카운트다운 + 버튼 잠금, 비밀번호 변경 화면도 남은 시간 표시. 잠금 규칙(15분 내 5회)은 유지.
+- 운영 서버 admin 재생성(사용자 실행) 확인: `admin admin must_change`.
+- 테스트(실제 실행): `pytest -q` **223 passed, 4 skipped**, `tsc` 통과, `vitest` **33 passed**, 브라우저 E2E **30/30**(잠금 표시 2건 추가).
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

@@ -32,7 +32,7 @@ PYTHONPATH=backend .venv/bin/python -m makenna.auth_file check /안전한/경로
 - 세션: HttpOnly · SameSite=Strict · Secure 쿠키, HMAC 서명, 만료 포함
 - CSRF: 변경 요청(POST/PATCH/DELETE)은 `X-CSRF-Token` 헤더 필수(세션에 묶인 토큰)
 - 비밀번호: scrypt(N=2^15, r=8, p=1) + 사용자별 salt, 존재하지 않는 아이디도 같은 계산을 수행해 응답 시간 차이 최소화
-- 로그인 실패: 아이디별(항상)·IP별(실제 클라이언트 IP를 알 때만) 15분 내 5회 실패 시 429. **API 프로세스 단위 메모리 카운터**이므로 여러 프로세스로 운영하면 Redis 기반으로 바꿔야 한다
+- 로그인 실패: 아이디별(항상)·IP별(실제 클라이언트 IP를 알 때만) 15분 내 5회 실패 시 429. 응답에 남은 잠금 시간(`Retry-After` 헤더, `detail.retry_after` 초)을 넣고 로그인 화면이 "N분 M초 뒤에 다시 시도"로 표시하며 그동안 버튼을 잠근다(2026-11-30 사용자 요청). 15분 창은 밀려가는 방식이라 가장 오래된 실패가 15분 지나면 풀린다. 잠긴 동안의 시도는 횟수에 넣지 않는다. 급히 풀려면 api Pod/프로세스 재시작(메모리 카운터 초기화). **API 프로세스 단위 메모리 카운터**이므로 여러 프로세스로 운영하면 Redis 기반으로 바꿔야 한다
 - 클라이언트 IP: Next.js 프록시는 `X-Forwarded-For`를 추가하지 않고 클라이언트가 보낸 값을 그대로 넘긴다(2026-11-29 실측). 그래서 기본값은 이 헤더를 믿지 않으며, Next.js를 거친 요청은 IP 기준 제한을 건너뛴다(한 사람이 모두를 잠그는 것 방지).
   앞단 프록시/Ingress가 `X-Forwarded-For`를 덮어쓰도록 설정한 경우에만 `MAKENNA_TRUSTED_PROXIES`에 그 프록시와 Next.js 주소를 넣는다(예: `127.0.0.1,10.0.0.0/8`)
 - 일반 API 요청 제한: `MAKENNA_API_RATE_PER_MINUTE`(기본 600, 0이면 끔), IP를 알 수 있을 때만 적용. 운영에서는 Ingress에서도 제한을 거는 것을 권장

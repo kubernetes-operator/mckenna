@@ -580,8 +580,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         # IP key only when the client address is known (see ratelimit.py); username key always
         keys = [f"u:{username}"] + ([f"ip:{ip}"] if reliable else [])
         throttle: af.LoginThrottle = app.state.login_throttle
-        if throttle.blocked(keys):
-            raise HTTPException(429, "too many failed attempts; try again later")
+        _locked(throttle, keys)
         user = store.authenticate(username, body.password)
         if user is None:
             throttle.fail(keys)
@@ -596,6 +595,14 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         s.add(AuditLog(actor=user.username, action="auth.login", target="session", meta={}))
         return {"subject": user.username, "role": user.role, "must_change": user.must_change}
 
+    def _locked(throttle: af.LoginThrottle, keys: list[str]) -> None:
+        """429 with the remaining lock time (Retry-After seconds) so the screen can show it."""
+        wait = throttle.retry_after(keys)
+        if wait:
+            raise HTTPException(429, {"message": "too many failed attempts", "retry_after": wait,
+                                      "max_failures": throttle.max, "window_seconds": throttle.window},
+                                headers={"Retry-After": str(wait)})
+
     @app.post("/api/v1/auth/password")
     def change_password(body: PasswordChangeIn, request: Request, response: Response, s: Session = Depends(db)):
         p = session_principal(request)  # CSRF enforced; bearer principals have no file password
@@ -605,8 +612,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         store: af.UserStore = app.state.user_store
         throttle: af.LoginThrottle = app.state.login_throttle
         keys = [f"u:{p.subject}"]
-        if throttle.blocked(keys):
-            raise HTTPException(429, "too many failed attempts; try again later")
+        _locked(throttle, keys)
         if store.authenticate(p.subject, body.current_password) is None:
             throttle.fail(keys)
             raise HTTPException(400, {"problems": ["현재 비밀번호가 올바르지 않습니다."]})

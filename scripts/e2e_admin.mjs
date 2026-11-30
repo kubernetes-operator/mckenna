@@ -66,7 +66,17 @@ async function main() {
   await fill("#username", USER); await fill("#password", "definitely-wrong-pw");
   await click("로그인");
   check("잘못된 비밀번호 안내", await waitFor(async () => (await text()).includes("아이디 또는 비밀번호가 올바르지 않습니다")));
-  await fill("#password", PASS); await click("로그인");
+  // 2a. lock: another (non-existent) account fails 5 times -> 6th shows the remaining time, button locked
+  for (let i = 0; i < 6; i++) {
+    await fill("#username", "e2e.lockout"); await fill("#password", `wrong-${i}-pw`);
+    await click("로그인");
+    await sleep(400);
+  }
+  check("로그인 잠금 시 남은 시간 표시", await waitFor(async () => /\d+분( \d+초)? 뒤에 다시 시도할 수 있습니다/.test(await text())));
+  check("잠긴 동안 로그인 버튼 비활성", await evaluate(`[...document.querySelectorAll("button")].some(b => b.textContent.trim() === "잠김" && b.disabled)`));
+  await goto("/login?next=%2Fadmin%2Fbranding");  // lock is per account: the real admin can still log in
+  await waitFor(async () => !!(await evaluate("!!document.querySelector('#username')")));
+  await fill("#username", USER); await fill("#password", PASS); await click("로그인");
   // first login with the temporary password: forced to the password page, other menus blocked
   check("최초 로그인 → 비밀번호 변경 화면 강제", await waitFor(async () => (await url()) === "/admin/password"), await url());
   await goto("/admin/branding");

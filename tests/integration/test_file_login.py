@@ -100,6 +100,16 @@ def test_throttle_window():
     assert t.blocked(["k"], now=5) and not t.blocked(["k"], now=12)
 
 
+def test_throttle_retry_after_is_exact():
+    t = af.LoginThrottle(max_failures=3, window_seconds=900)
+    assert t.retry_after(["u"], now=0) == 0
+    for at in (0, 100, 200, 300):  # 4 failures: unlock when only 2 remain -> 2nd one (t=100) ages out
+        t.fail(["u"], now=at)
+    assert t.retry_after(["u"], now=300) == 700
+    assert t.retry_after(["other", "u"], now=400) == 600  # longest lock among keys
+    assert t.retry_after(["u"], now=999.5) == 1 and t.retry_after(["u"], now=1000) == 0
+
+
 # ------------------------------------------------------------------ API
 def test_not_configured_is_503(tmp_path, monkeypatch):
     monkeypatch.delenv("MAKENNA_USERS_FILE", raising=False)
@@ -152,7 +162,11 @@ def test_wrong_password_and_throttle(client):
     c, engine, _ = client
     for _ in range(5):
         assert login(c, pw="wrong-password-123").status_code == 401
-    assert login(c).status_code == 429  # blocked even with the right password
+    r = login(c)
+    assert r.status_code == 429  # blocked even with the right password
+    wait = r.json()["detail"]["retry_after"]
+    assert 890 <= wait <= 900 and int(r.headers["retry-after"]) == wait  # shown on the login screen
+    assert r.json()["detail"]["max_failures"] == 5 and r.json()["detail"]["window_seconds"] == 900
     with Session(engine) as s:
         assert len(s.scalars(select(AuditLog).where(AuditLog.action == "auth.login_failed")).all()) == 5
         assert all("wrong" not in str(a.meta) for a in s.scalars(select(AuditLog)))
