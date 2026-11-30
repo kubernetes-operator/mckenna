@@ -8,7 +8,7 @@
 계정을 더 추가할 때:
 ```bash
 cd /ai/mckenna
-# 비밀번호는 터미널에서만 입력받으며 화면·로그에 남지 않는다 (12자 이상)
+# 비밀번호는 터미널에서만 입력받으며 화면·로그에 남지 않는다 (8자 이상)
 PYTHONPATH=backend .venv/bin/python -m makenna.auth_file hash <아이디> admin >> /안전한/경로/users
 chmod 600 /안전한/경로/users
 PYTHONPATH=backend .venv/bin/python -m makenna.auth_file check /안전한/경로/users   # 아이디·역할만 출력
