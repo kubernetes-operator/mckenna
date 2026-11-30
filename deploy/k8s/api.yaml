@@ -29,12 +29,13 @@ spec:
     metadata:
       labels: {app.kubernetes.io/name: mckenna-api}
     spec:
-      securityContext: {fsGroup: 10001}
+      # No fsGroup: kubelet would add group read/write to the users file on every start, and the API
+      # refuses a group-writable users file (fails closed). prepare-data sets ownership/modes instead.
       initContainers:
-        - name: prepare-data      # NFS volume: create dirs owned by the app user
+        - name: prepare-data      # NFS volume: dirs owned by the app user, users file 600
           image: makenna-api
           securityContext: {runAsUser: 0}
-          command: ["sh", "-c", "mkdir -p /data/secrets /data/objects && chown -R 10001:10001 /data && chmod 700 /data/secrets"]
+          command: ["sh", "-c", "mkdir -p /data/secrets /data/objects && chown -R 10001:10001 /data && chmod 700 /data/secrets && find /data/secrets -type f -exec chmod 600 {} +"]
           volumeMounts: [{name: data, mountPath: /data}]
         - name: migrate           # additive Alembic migrations; safe to re-run
           image: makenna-api
