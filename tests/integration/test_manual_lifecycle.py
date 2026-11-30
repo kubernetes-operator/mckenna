@@ -52,12 +52,15 @@ def test_entry_shows_publicly_with_last_checked_and_link(api):
     r = post(c)
     assert r.status_code == 200, r.text
     assert r.json()["result"] == "added" and r.json()["date_kind"] == "planned"
+    assert r.json()["approval"] == "pending"  # entered != published
+    assert c.get("/api/v1/public/lifecycle", params={"product": "rhel"}).json()["items"] == []
+    c.post("/api/v1/admin/lifecycle/approve", headers=H["admin"], json={"ids": [r.json()["id"]]})
     rows = c.get("/api/v1/public/lifecycle", params={"product": "rhel"}).json()["items"]
     assert len(rows) == 1
     row = rows[0]
     assert row["source_url"] == URL and row["provenance"] == "official" and row["entry_method"] == "manual"
     assert row["verified_at"].startswith("2049-12-29T15:00")  # 2049-12-30 00:00 KST
-    assert "entered_by" not in row  # operator identity is not public
+    assert not {"entered_by", "approved_by", "approval", "id"} & set(row)  # operator identity is not public
     with Session(engine) as s:
         rec = s.scalars(select(LifecycleRecord)).one()
         assert rec.entered_by == "admin-1" and rec.entry_method == "manual"

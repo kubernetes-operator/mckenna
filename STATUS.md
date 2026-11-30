@@ -120,11 +120,19 @@
 - EOS 표: `최종 확인일`(KST 날짜)·`확인 페이지` 열 추가, 근거 구분에 자동 수집/직접 입력 표시. CSV에 `entry_method`.
 - 테스트(실제 실행): `pytest -q` **215 passed, 6 skipped**(신규 13건), `tsc` 통과, `vitest` **30 passed**, 브라우저 E2E **21/21**(직접 입력 3건 추가, 가상 값 사용).
 
+### Ubuntu 자동 수집 · Windows 직접 입력 · EOS 공개 승인 (2026-11-30, 브랜치 `feature/lifecycle-approval`)
+- 사용자 결정: Ubuntu는 자동 수집, Windows Server는 자동 수집 안 함(RHEL처럼 직접 입력), 공개 EOS는 관리자 화면에서 승인.
+- 자동 수집 출처 = Kubernetes·Rocky·Ubuntu(`all`과 `init_env` 기본값). RHEL·Windows 수집 코드·접속 허용 호스트 제거, `MAKENNA_LIFECYCLE_SOURCES`에 적으면 시작 시 오류.
+- DB 0004(`approved_at`, `approved_by`, 추가만, 기존 행은 승인 대기). 공개 API·CSV는 키별 최신 승인 기록만. 날짜가 바뀌면 재승인 전까지 이전 승인 날짜 공개.
+- API `GET /api/v1/admin/lifecycle`(승인 상태 포함), `POST /api/v1/admin/lifecycle/approve`(admin, 감사 로그 `lifecycle.approve`, 대체된 기록 승인 거부).
+- 관리자 EOS 표: `선택`·`공개 상태` 열, `선택 승인`, `이 목록의 대기 항목 모두 승인`, `현재 공개: <날짜>` 표시. 공개 화면에는 승인 UI 없음.
+- 테스트(실제 실행): `pytest -q` **218 passed, 4 skipped, 1 warning**(승인 신규 4건, RHEL/Windows 파서 테스트 제거), `tsc` 통과, `vitest` **32 passed**, 브라우저 E2E **26/26**(승인 시나리오 5건 추가, 가상 값 사용). 실제 공식 사이트 점검(선택 실행) **3 passed**(Kubernetes·Ubuntu·Rocky).
+
 ### 미해결 / 다음
-1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 '승인 스냅샷'이 아닌 현재 레코드를 노출 → 공개 스냅샷 승인 흐름(Phase 3)과 연결 필요. CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
+1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
 3. ~~발행 템플릿 brand 블록 및 A4 1장 검사~~ → 렌더러·검사 구현 완료. 실제 리포트 본문·PDF 저장(S3)·발송 worker 연결은 Phase 5/6.
-4. ~~실제 EOS 출처 adapter~~ → Kubernetes·Ubuntu·RHEL·Rocky·Windows Server 구현(위). RHEL 7은 사용자 결정으로 제외. 약관 검토 완료(docs/13): Ubuntu·Windows Server·RHEL 사용 여부는 법무 확인 필요(기본 꺼짐).
+4. ~~실제 EOS 출처 adapter~~ → 자동 수집 Kubernetes·Rocky·Ubuntu, 직접 입력 RHEL·Windows Server(2026-11-30 사용자 결정). RHEL 7은 제외.
 5. 실제 MTA 연동: 발신 도메인, relay host, SPF/DKIM/DMARC, 승인된 테스트 수신자 미정 → 별도 승인 후 Phase 7에서 검증.
 6. 환경 변수 전체 구성은 `scripts/init_env.py`(`--template`)로 제공. `.env.example`은 조직 규칙상 에이전트가 수정하지 않음(필요하면 담당자가 `--template` 출력으로 갱신).
 7. ~~경로 철자 차이~~ → 2026-11-29 `/ai/mckenna`로 통일(해결).

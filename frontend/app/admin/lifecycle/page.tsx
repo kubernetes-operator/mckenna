@@ -42,7 +42,7 @@ export default function AdminLifecyclePage() {
       <div className="card editor" style={{ marginBottom: 18 }}>
         <h2>과거 EOS Backfill</h2>
         <label htmlFor="bfProducts">제품 (쉼표 구분 slug)</label>
-        <input id="bfProducts" value={products} placeholder="비우면 설정된 자동 수집 출처 전체 (기본: kubernetes, rocky)" onChange={(e) => setProducts(e.target.value)} />
+        <input id="bfProducts" value={products} placeholder="비우면 설정된 자동 수집 출처 전체 (기본: kubernetes, rocky, ubuntu)" onChange={(e) => setProducts(e.target.value)} />
         <div className="grid g3" style={{ gap: 10 }}>
           <div><label htmlFor="bfFrom">시작일 (기본: 5년 전)</label><input id="bfFrom" type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
           <div><label htmlFor="bfTo">종료일 (기본: 오늘)</label><input id="bfTo" type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
@@ -62,7 +62,7 @@ export default function AdminLifecyclePage() {
         ) : null}
       </div>
       <ManualLifecycleEntry toast={toast} onSaved={() => setRefresh((n) => n + 1)} />
-      <LifecycleView refreshKey={refresh} />
+      <LifecycleView refreshKey={refresh} admin toast={toast} />
       {toastNode}
     </AdminShell>
   );

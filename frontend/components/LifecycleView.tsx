@@ -2,7 +2,8 @@
 import { useEffect, useState } from "react";
 import { api, errorText } from "@/lib/api";
 import {
-  attributionsFor, dateKindLabel, entryMethodLabel, formatCheckedDate, formatEndDate, lifecycleQuery, phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
+  approvalLabel, attributionsFor, dateKindLabel, entryMethodLabel, formatCheckedDate, formatEndDate, lifecycleQuery, pendingIds,
+  phaseLabels, provenanceLabel, rowStatusLabel, safeEvidenceUrl, statusOptions,
   type LifeFilter, type LifeResponse, type LifeRow, type LifeStatus, type LifeSummary,
 } from "@/lib/lifecycle";
 
@@ -19,20 +20,36 @@ export function LifecycleSummary({ s }: { s: LifeSummary | undefined }) {
   );
 }
 
-export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
+interface Approval {
+  selected: Set<string>;
+  toggle: (id: string) => void;
+}
+
+export function LifecycleTable({ rows, approval }: { rows: LifeRow[]; approval?: Approval }) {
   return (
     <div style={{ overflow: "auto" }}>
       <table>
         <thead>
           <tr>
+            {approval ? <th>선택</th> : null}
             <th>제품</th><th>버전</th><th>지원 단계</th><th>지원 종료일</th><th>상태</th><th>근거 구분</th><th>최종 확인일</th><th>확인 페이지</th>
+            {approval ? <th>공개 상태</th> : null}
           </tr>
         </thead>
         <tbody>
           {rows.map((r, i) => {
             const href = safeEvidenceUrl(r.source_url);
+            const pending = r.approval === "pending";
             return (
               <tr key={`${r.product_slug}-${r.branch}-${r.phase}-${r.edition ?? ""}-${i}`}>
+                {approval ? (
+                  <td>
+                    {pending && r.id ? (
+                      <input type="checkbox" aria-label={`${r.product} ${r.branch} 승인 선택`} style={{ width: "auto" }}
+                             checked={approval.selected.has(r.id)} onChange={() => approval.toggle(r.id!)} />
+                    ) : null}
+                  </td>
+                ) : null}
                 <td>{r.product}{r.edition ? ` · ${r.edition}` : ""}{r.distribution ? ` · ${r.distribution}` : ""}</td>
                 <td>{r.branch}</td>
                 <td>{phaseLabels[r.phase] ?? r.phase}{r.support_conditions ? <><br /><span className="muted">{r.support_conditions}</span></> : null}</td>
@@ -49,6 +66,14 @@ export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
                     <a className="evidence" href={href} target="_blank" rel="noopener noreferrer">확인 페이지</a>
                   ) : <span className="muted">근거 미확인</span>}
                 </td>
+                {approval ? (
+                  <td>
+                    <span className={`tag ${pending ? "urgent" : ""}`}>{approvalLabel[r.approval ?? ""] ?? "—"}</span>
+                    {pending && r.published_precision ? (
+                      <><br /><span className="muted">현재 공개: {formatEndDate({ end_date: r.published_end_date ?? null, precision: r.published_precision })}</span></>
+                    ) : null}
+                  </td>
+                ) : null}
               </tr>
             );
           })}
@@ -60,20 +85,48 @@ export function LifecycleTable({ rows }: { rows: LifeRow[] }) {
   );
 }
 
-export function LifecycleView({ refreshKey = 0 }: { refreshKey?: number } = {}) {
+interface ApproveResult { approved: number; already: number; refused: number }
+
+export function LifecycleView({ refreshKey = 0, admin = false, toast }: { refreshKey?: number; admin?: boolean; toast?: (m: string) => void } = {}) {
   const [filter, setFilter] = useState<LifeFilter>({ status: "all" });
   const [data, setData] = useState<LifeResponse | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [reload, setReload] = useState(0);
+  const scope = admin ? "admin" : "public";
 
   useEffect(() => {
     let alive = true;
-    api<LifeResponse>(lifecycleQuery(filter))
-      .then((d) => alive && (setData(d), setError(null)))
+    api<LifeResponse>(lifecycleQuery(filter, "json", scope))
+      .then((d) => alive && (setData(d), setError(null), setSelected(new Set())))
       .catch((e) => alive && setError(errorText(e)));
     return () => { alive = false; };
-  }, [filter, refreshKey]);
+  }, [filter, refreshKey, reload, scope]);
 
   const set = (patch: Partial<LifeFilter>) => setFilter((f) => ({ ...f, ...patch }));
+  const toggle = (id: string) => setSelected((s) => {
+    const n = new Set(s);
+    if (n.has(id)) n.delete(id); else n.add(id);
+    return n;
+  });
+
+  async function approve(ids: string[]) {
+    if (!ids.length) return;
+    setBusy(true);
+    try {
+      const r = await api<ApproveResult>("/api/v1/admin/lifecycle/approve", { method: "POST", body: JSON.stringify({ ids }) });
+      toast?.(`승인 ${r.approved}건 공개${r.refused ? ` · ${r.refused}건은 최신 기록이 아니어서 제외` : ""}`);
+      setReload((n) => n + 1);
+    } catch (e) {
+      toast?.(errorText(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const rows = data?.items ?? [];
+  const pending = admin ? pendingIds(rows) : [];
 
   return (
     <>
@@ -89,13 +142,26 @@ export function LifecycleView({ refreshKey = 0 }: { refreshKey?: number } = {}) 
                onChange={(e) => set({ endFrom: e.target.value || undefined })} />
         <input type="date" aria-label="종료일 끝" style={{ maxWidth: 170 }} value={filter.endTo ?? ""}
                onChange={(e) => set({ endTo: e.target.value || undefined })} />
-        <a href={lifecycleQuery(filter, "csv")}><button type="button">CSV 내보내기</button></a>
+        <a href={lifecycleQuery(filter, "csv", scope)}><button type="button">CSV 내보내기</button></a>
       </div>
+      {admin ? (
+        <div className="filters" style={{ alignItems: "center" }}>
+          <span>승인 대기 <b>{data?.summary?.pending_approval ?? "—"}</b>건 (전체) · 이 목록 {pending.length}건</span>
+          <button type="button" disabled={busy || selected.size === 0} onClick={() => approve([...selected])}>
+            선택 승인 ({selected.size})
+          </button>
+          <button type="button" className="primary" style={{ width: "auto" }} disabled={busy || pending.length === 0}
+                  onClick={() => approve(pending)}>
+            {busy ? "승인 중…" : `이 목록의 대기 항목 모두 승인 (${pending.length})`}
+          </button>
+        </div>
+      ) : null}
       <p className="muted">
         {data ? `기본 검색 범위 ${data.default_window[0]} ~ ${data.default_window[1]} (최근 5년 종료 이력) · ` : ""}
         종료일 내림차순 · 공식 근거가 확인되지 않은 날짜는 미확인으로 표시합니다. 과거 5년 전체 확보를 보장하지 않습니다.
+        {admin ? " 공개 화면에는 승인한 항목만 표시되며, 날짜가 바뀐 항목은 다시 승인할 때까지 이전에 승인한 날짜가 공개됩니다." : ""}
       </p>
-      {error ? <p className="muted">{error}</p> : <LifecycleTable rows={data?.items ?? []} />}
+      {error ? <p className="muted">{error}</p> : <LifecycleTable rows={rows} approval={admin ? { selected, toggle } : undefined} />}
     </div>
     </>
   );

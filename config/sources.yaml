@@ -235,7 +235,7 @@ sources:
   url: https://ubuntu.com/about/release-cycle
   adapter: official:ubuntu
   enabled: true
-  verification: verified 2026-11-29 (month precision)
+  verification: verified 2026-11-29 (month precision); automatic collection approved by user 2026-11-30
 - product: ubuntu
   kind: security
   url: https://ubuntu.com/security/notices
@@ -244,10 +244,10 @@ sources:
   verification: unverified
 - product: rhel
   kind: lifecycle
-  url: https://access.redhat.com/product-life-cycles/api/v1/products?name=Red%20Hat%20Enterprise%20Linux
-  adapter: official:rhel
-  enabled: true
-  verification: verified 2026-11-29 (official API behind access.redhat.com/product-life-cycles; RHEL 8-10 only)
+  url: https://access.redhat.com/product-life-cycles/?product=Red%20Hat%20Enterprise%20Linux
+  adapter: manual
+  enabled: false
+  verification: manual entry only (Red Hat terms 4(e) forbid robots; user decision 2026-11-29)
 - product: rhel
   kind: security
   url: https://access.redhat.com/security/
@@ -280,10 +280,10 @@ sources:
   verification: unverified
 - product: windows-server
   kind: lifecycle
-  url: https://learn.microsoft.com/en-us/lifecycle/products/windows-server-{2012,2012-r2,2016,2019,2022,2025}
-  adapter: official:windows-server
-  enabled: true
-  verification: verified 2026-11-29 (one page per LTSC version)
+  url: https://learn.microsoft.com/en-us/lifecycle/products/?terms=windows%20server
+  adapter: manual
+  enabled: false
+  verification: manual entry only (no automatic collection; user decision 2026-11-30)
 - product: nvidia
   kind: security
   url: https://www.nvidia.com/en-us/security/

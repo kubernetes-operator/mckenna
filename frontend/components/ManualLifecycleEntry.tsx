@@ -1,5 +1,6 @@
 "use client";
-// Manual entry of official EOS dates (RHEL: Red Hat terms forbid automated retrieval).
+// Manual entry of official EOS dates (RHEL: Red Hat terms forbid automated retrieval; Windows Server:
+// not collected automatically by user decision). Saved dates are public only after approval.
 // Operator opens the official 확인 페이지, reads the date, records it with the 최종 확인일.
 // Server validation is authoritative (https + official host per product, no future check date).
 import { useEffect, useState } from "react";
@@ -7,7 +8,7 @@ import { api, errorText } from "@/lib/api";
 import { phaseLabels, todayKst } from "@/lib/lifecycle";
 
 interface MetaProduct { product: string; name: string; check_page: string; evidence_hosts: string[] }
-interface Saved { result: string; branch: string; phase: string; end_date: string; precision: string; verified_at: string | null }
+interface Saved { result: string; approval?: string; branch: string; phase: string; end_date: string; precision: string; verified_at: string | null }
 
 const resultLabel: Record<string, string> = { added: "새로 저장", revised: "날짜 변경(이전 기록 보존)", unchanged: "동일 — 최종 확인일만 갱신" };
 
@@ -60,7 +61,7 @@ export function ManualLifecycleEntry({ onSaved, toast }: { onSaved: () => void; 
     <div className="card editor" style={{ marginBottom: 18 }}>
       <h2>공식 날짜 직접 입력</h2>
       <p className="muted">
-        RHEL은 Red Hat 이용약관상 자동 수집을 하지 않습니다. 아래 확인 페이지에서 날짜를 확인한 뒤 입력하세요.
+        RHEL(Red Hat 이용약관)과 Windows Server는 자동 수집을 하지 않습니다. 아래 확인 페이지에서 날짜를 확인한 뒤 입력하세요.
         같은 값을 다시 저장하면 최종 확인일만 갱신되고, 날짜가 바뀌면 이전 기록은 보존된 채 새 기록이 추가됩니다.
       </p>
       <div className="grid g3" style={{ gap: 10 }}>
@@ -104,6 +105,7 @@ export function ManualLifecycleEntry({ onSaved, toast }: { onSaved: () => void; 
         <p>
           <span className="tag">{resultLabel[saved.result] ?? saved.result}</span> {saved.branch} · {phaseLabels[saved.phase] ?? saved.phase} ·{" "}
           {saved.precision === "month" ? saved.end_date.slice(0, 7) : saved.end_date}
+          {saved.approval === "pending" ? <span className="muted"> · 아래 표에서 승인하면 공개됩니다</span> : null}
         </p>
       ) : null}
     </div>

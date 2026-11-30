@@ -116,10 +116,23 @@ async function main() {
     return row.textContent.includes("직접 입력") && row.textContent.includes(today) && a && a.textContent === "확인 페이지"
       && a.href.startsWith("https://access.redhat.com/");
   })()`)));
+  // 5c. EOS approval: saved rows are pending and not public until an admin approves them
+  const rowText = `(() => { const r = [...document.querySelectorAll("tbody tr")].find(r => r.textContent.includes("FIXTURE Maintenance support")); return r ? r.textContent : ""; })()`;
+  check("저장 직후 승인 대기", await waitFor(async () => (await evaluate(rowText)).includes("승인 대기")));
+  await goto("/lifecycle");
+  await waitFor(async () => (await text()).includes("추적 제품"));
+  await sleep(800);
+  check("승인 전 공개 화면에 미표시", !(await text()).includes("FIXTURE Maintenance support"));
+  await goto("/admin/lifecycle");
+  await waitFor(async () => (await evaluate(rowText)).includes("승인 대기"));
+  await evaluate(`(() => { const b = [...document.querySelectorAll("button")].find(x => x.textContent.trim().startsWith("이 목록의 대기 항목 모두 승인")); if (!b) return false; b.click(); return true; })()`);
+  check("관리자 승인 → 공개 중", await waitFor(async () => (await evaluate(rowText)).includes("공개 중")));
   await shot("04-lifecycle");
 
-  // 6. public lifecycle has evidence links (https only)
+  // 6. public lifecycle shows approved rows only, evidence links https only
   await goto("/lifecycle");
+  check("승인 후 공개 화면에 표시", await waitFor(async () => (await text()).includes("FIXTURE Maintenance support")));
+  check("공개 화면에 승인 버튼 없음", !(await text()).includes("승인 대기") && !(await text()).includes("모두 승인"));
   check("공개 EOS: 공식 원문 링크는 https만", await waitFor(async () => evaluate("(() => { const a = [...document.querySelectorAll('a.evidence')]; return a.length > 0 && a.every(x => x.href.startsWith('https://')); })()")));
   await shot("05-public-lifecycle");
 

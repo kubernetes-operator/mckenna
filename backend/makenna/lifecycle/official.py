@@ -1,13 +1,14 @@
 """Official EOS/lifecycle source adapters (user decision 2026-11-29: each OS's and Kubernetes'
-official pages).
+official pages; 2026-11-30: automatic collection for kubernetes, rocky, ubuntu only).
 
 | product        | official source (fetched URL = evidence URL)                                  | precision |
 |----------------|--------------------------------------------------------------------------------|-----------|
 | kubernetes     | https://kubernetes.io/releases/                                                | day       |
 | ubuntu         | https://ubuntu.com/about/release-cycle                                         | month     |
-| rhel           | https://access.redhat.com/product-life-cycles/api/v1/products?name=...         | day       |
 | rocky          | https://docs.rockylinux.org/releases/                                          | day       |
-| windows-server | https://learn.microsoft.com/en-us/lifecycle/products/windows-server-<version>  | day       |
+
+RHEL and Windows Server are not fetched at all (MANUAL_ONLY): an admin enters their official
+dates in the manual entry screen (lifecycle/manual.py).
 
 Rules (AGENTS.md, docs/08):
 - Only dates printed by the official source are recorded (provenance=official). Nothing is
@@ -24,7 +25,6 @@ from __future__ import annotations
 
 import calendar
 import hashlib
-import json
 import re
 import uuid
 from dataclasses import dataclass
@@ -32,7 +32,6 @@ from datetime import date, datetime, timezone
 from html.parser import HTMLParser
 from typing import Callable, Iterable
 from urllib.parse import urljoin, urlsplit
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -48,14 +47,9 @@ MAX_REDIRECTS = 3
 
 K8S_URL = "https://kubernetes.io/releases/"
 UBUNTU_URL = "https://ubuntu.com/about/release-cycle"
-RHEL_URL = "https://access.redhat.com/product-life-cycles/api/v1/products?name=Red%20Hat%20Enterprise%20Linux"
 ROCKY_URL = "https://docs.rockylinux.org/releases/"
-WINDOWS_URL = "https://learn.microsoft.com/en-us/lifecycle/products/windows-server-{v}"
-# LTSC releases whose support ended or ends within/after the default 5-year window
-WINDOWS_VERSIONS = ("2012", "2012-r2", "2016", "2019", "2022", "2025")
 
-ALLOWED_HOSTS = frozenset({"kubernetes.io", "ubuntu.com", "access.redhat.com", "docs.rockylinux.org",
-                           "learn.microsoft.com"})
+ALLOWED_HOSTS = frozenset({"kubernetes.io", "ubuntu.com", "docs.rockylinux.org"})
 
 
 @dataclass(frozen=True)
@@ -83,9 +77,10 @@ CATALOG = {
                                   "Microsoft terms of use: personal and non-commercial use limitation",
                                   "https://learn.microsoft.com/en-us/legal/termsofuse", False),
 }
-# Terms review 2026-11-29: only these are enabled by `all`/defaults. The others need an explicit
-# opt-in after the operator's legal review (MAKENNA_LIFECYCLE_SOURCES=kubernetes,rocky,ubuntu,...).
-TERMS_CLEARED = ("kubernetes", "rocky")
+# Automatic collection (user decisions 2026-11-29/30, terms review in docs/13): `all` = these.
+AUTO_SOURCES = ("kubernetes", "rocky", "ubuntu")
+# Never fetched: RHEL terms 4(e) forbid robots; Windows Server by user decision. Manual entry only.
+MANUAL_ONLY = ("rhel", "windows-server")
 
 
 class SourceError(Exception):
@@ -327,38 +322,6 @@ def parse_ubuntu(f: Fetched) -> list[Observation]:
     return out
 
 
-RHEL_PHASES = {  # vendor phase name -> (phase, edition)
-    "Full support": ("general", None),
-    "Maintenance support": ("security", None),
-    "Extended life cycle support (ELS) add-on": ("extended", "ELS add-on"),
-}
-
-
-def parse_rhel(f: Fetched) -> list[Observation]:
-    try:
-        data = json.loads(f.body)
-        products = data["data"]
-    except (ValueError, KeyError, TypeError) as e:
-        raise SourceFormatError("rhel: unexpected JSON") from e
-    out = []
-    for prod in products:
-        if prod.get("name") != "Red Hat Enterprise Linux":
-            continue
-        for v in prod.get("versions", []):
-            branch = str(v.get("name", ""))
-            if not re.fullmatch(r"\d+", branch):
-                continue
-            for ph in v.get("phases", []):
-                mapped = RHEL_PHASES.get(ph.get("name"))
-                if not mapped or ph.get("end_date_format") != "date":
-                    continue  # GA, "Extended life phase: Ongoing", non-date values: not an end date
-                d = _iso(str(ph.get("end_date", "")))
-                out.append(_obs(f, "rhel", branch, mapped[0], d, edition=mapped[1], conditions=ph["name"]))
-    if not out:
-        raise SourceFormatError("rhel: no versions found")
-    return out
-
-
 def parse_rocky(f: Fetched) -> list[Observation]:
     root = parse_html(f.body)
     for table in root.iter("table"):
@@ -382,56 +345,16 @@ def parse_rocky(f: Fetched) -> list[Observation]:
     return out
 
 
-def _ms_date(node: Node) -> date:
-    """<local-time timezone="America/Los_Angeles" datetime="10/14/2026 6:59:59 AM"> (UTC) -> local date."""
-    lt = node.find("local-time")
-    if lt is None:
-        raise SourceFormatError("windows: date element missing")
-    try:
-        utc = datetime.strptime(lt.attrs["datetime"], "%m/%d/%Y %I:%M:%S %p").replace(tzinfo=timezone.utc)
-        return utc.astimezone(ZoneInfo(lt.attrs.get("timezone") or "UTC")).date()
-    except (KeyError, ValueError) as e:
-        raise SourceFormatError("windows: bad date") from e
-
-
-def parse_windows(f: Fetched) -> list[Observation]:
-    root = parse_html(f.body)
-    for table in root.iter("table"):
-        heads = [c.text() for c in table.iter("th")]
-        if heads[:4] == ["Listing", "Start Date", "Mainstream End Date", "Extended End Date"]:
-            break
-    else:
-        raise SourceFormatError("windows: lifecycle table not found")
-    out = []
-    for tr in table.iter("tr"):
-        tds = [c for c in tr.children if isinstance(c, Node) and c.tag == "td"]
-        if len(tds) < 4:
-            continue
-        m = re.fullmatch(r"Windows Server (\d{4}(?: R2)?)", tds[0].text())
-        if not m:
-            continue  # other listings (e.g. add-ons) are not the LTSC release itself
-        out.append(_obs(f, "windows-server", m.group(1), "general", _ms_date(tds[2]),
-                        conditions="Mainstream End Date (Fixed Lifecycle Policy)"))
-        out.append(_obs(f, "windows-server", m.group(1), "extended", _ms_date(tds[3]),
-                        conditions="Extended End Date (Fixed Lifecycle Policy)"))
-    if not out:
-        raise SourceFormatError("windows: no release row found")
-    return out
-
-
 # What the official sources do not publish (checked 2026-11-29). Reported as gaps on every run so
 # nobody mistakes "not listed" for "ended"; such branches stay Unknown until an official date exists.
 KNOWN_GAPS = {
     "ubuntu": ["past interim (non-LTS) releases are not listed on the release-cycle page"],
-    "windows-server": ["only LTSC releases are collected (Annual Channel / ESU not included)"],
 }
 
 SOURCES: dict[str, tuple[tuple[str, ...], Callable[[Fetched], list[Observation]]]] = {
     "kubernetes": ((K8S_URL,), parse_kubernetes),
     "ubuntu": ((UBUNTU_URL,), parse_ubuntu),
-    "rhel": ((RHEL_URL,), parse_rhel),
     "rocky": ((ROCKY_URL,), parse_rocky),
-    "windows-server": (tuple(WINDOWS_URL.format(v=v) for v in WINDOWS_VERSIONS), parse_windows),
 }
 
 
@@ -500,17 +423,21 @@ class OfficialAdapter:
 def parse_enabled(raw: str) -> list[str]:
     """MAKENNA_LIFECYCLE_SOURCES: comma list of catalog slugs, 'all', or empty/none (off).
 
-    'all' means all *terms-cleared* sources (TERMS_CLEARED); restricted ones must be listed by name.
+    'all' means AUTO_SOURCES. RHEL / Windows Server are manual-entry only and are refused here.
     """
     raw = (raw or "").strip().lower()
     if raw in ("", "none", "off", "false"):
         return []
     if raw == "all":
-        return list(TERMS_CLEARED)
+        return list(AUTO_SOURCES)
     slugs = [s.strip() for s in raw.split(",") if s.strip()]
     unknown = [s for s in slugs if s not in CATALOG]
     if unknown:
         raise ValueError(f"unknown lifecycle source(s): {', '.join(unknown)}")
+    manual = [s for s in slugs if s in MANUAL_ONLY]
+    if manual:
+        raise ValueError(f"{', '.join(manual)}: 자동 수집하지 않는 제품입니다 (관리자 화면에서 직접 입력). "
+                         f"MAKENNA_LIFECYCLE_SOURCES에서 빼 주세요")
     return slugs
 
 
@@ -535,7 +462,7 @@ def build_adapters(session: Session, enabled: list[str], store=None,
 def _cli() -> int:
     """Scheduled reconciliation (e.g. weekly cron): fetch enabled official sources into DATABASE_URL.
 
-    PYTHONPATH=backend .venv/bin/python -m makenna.lifecycle.official [--products ubuntu,rhel] [--mode incremental]
+    PYTHONPATH=backend .venv/bin/python -m makenna.lifecycle.official [--products ubuntu,rocky] [--mode incremental]
     Prints the run summary (counts, coverage, gaps). Never prints secrets.
     """
     import argparse

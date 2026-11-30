@@ -167,6 +167,10 @@ class LifecycleRecord(Base):
     # ---- 0003: manual entry of official dates (e.g. RHEL, whose site terms forbid automated retrieval)
     entry_method: Mapped[str] = mapped_column(String(8), default="auto", server_default="auto")  # auto | manual
     entered_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # who typed it (never public)
+    # ---- 0004: publication approval (auto publish OFF). Public pages show, per lifecycle key, the
+    # newest *approved* revision; a new revision stays pending until an admin approves it.
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)  # never public
     __table_args__ = (
         CheckConstraint("entry_method in ('auto','manual')", name="ck_lifecycle_entry_method"),
         CheckConstraint(
