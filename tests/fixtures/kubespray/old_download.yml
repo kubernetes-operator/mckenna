@@ -1,0 +1,7 @@
+runc_version: v9.1.14
+containerd_version: 9.7.23
+calico_version: "v9.28.1"
+cilium_version: "v9.15.4"
+helm_version: "v9.15.4"
+etcd_version: "{{ etcd_supported_versions[kube_major_version] }}"
+coredns_version: "{{ 'v9.11.1' if (kube_version is version('v9.29.0', '>=')) else 'v9.10.1' }}"

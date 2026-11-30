@@ -449,3 +449,40 @@ class AppSetting(Base):  # 0007 — small operator toggles (e.g. security_watch)
     value: Mapped[dict] = mapped_column(JSON, default=dict)
     updated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class KubesprayRelease(Base):  # 0008 — one row per (tag, commit sha); content is fixed by the sha
+    __tablename__ = "kubespray_releases"
+    id: Mapped[uuid.UUID] = _pk()
+    tag: Mapped[str] = mapped_column(String(32))
+    sha: Mapped[str] = mapped_column(String(40))
+    released_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    source_url: Mapped[str] = mapped_column(Text)  # release page
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    gaps: Mapped[list] = mapped_column(JSON, default=list)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    unpublished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    validated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)  # 내부 검증 (manual)
+    validated_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    validation_note: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    __table_args__ = (UniqueConstraint("tag", "sha", name="uq_kubespray_tag_sha"),)
+
+
+class CompatEntry(Base):  # 0008 — component version per Kubespray release (default / supported range)
+    __tablename__ = "compat_entries"
+    id: Mapped[uuid.UUID] = _pk()
+    release_id: Mapped[uuid.UUID] = mapped_column(ForeignKey("kubespray_releases.id"))
+    component: Mapped[str] = mapped_column(String(32))
+    relation: Mapped[str] = mapped_column(String(12))  # default / supported
+    version: Mapped[str | None] = mapped_column(String(64), nullable=True)  # None = Unknown (not resolvable)
+    version_max: Mapped[str | None] = mapped_column(String(64), nullable=True)  # supported range upper bound
+    variable: Mapped[str] = mapped_column(String(64))
+    expression: Mapped[str | None] = mapped_column(Text, nullable=True)  # raw value when not resolved
+    file_path: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    line: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)  # github blob at sha #Lline
+    __table_args__ = (
+        CheckConstraint("relation in ('default','supported')", name="ck_compat_relation"),
+        UniqueConstraint("release_id", "component", "relation", name="uq_compat_entry"),
+    )

@@ -225,3 +225,22 @@ describe("Security (Phase 4)", () => {
     expect(securityQuery("admin", { state: "changed" })).toBe("/api/v1/admin/security?state=changed");
   });
 });
+
+describe("Kubespray compatibility (Phase 3)", () => {
+  it("links each version to its file line, shows 미확인 and 미검증", async () => {
+    const { CompatTable } = await import("@/components/CompatView");
+    const cell = (v: string | null) => ({ version: v, source_url: v ? "https://github.com/kubernetes-sigs/kubespray/blob/aaaa/x.yml#L3" : null, file_path: "x.yml", line: 3, variable: "x", expression: v ? null : "{{ lookup() }}" });
+    const m = { components: [{ key: "kubernetes", label: "Kubernetes" }, { key: "cert-manager", label: "cert-manager" }],
+      upstream: { kubernetes: { version: "9.37.0", source_url: "https://github.com/kubernetes/kubernetes/releases/tag/v9.37.0" } },
+      releases: [{ tag: "v2.99.1", sha: "a".repeat(40), released_at: null, source_url: "https://github.com/kubernetes-sigs/kubespray/releases/tag/v2.99.1",
+        tree_url: "https://github.com/kubernetes-sigs/kubespray/tree/aaaa", validated: false, validation_note: null, gaps: [],
+        kubernetes_supported: { min: "9.34.0", max: "9.36.4", source_url: null },
+        components: { kubernetes: cell("9.36.4"), "cert-manager": cell(null) } }] };
+    const html = renderToStaticMarkup(<CompatTable m={m} />);
+    expect(html).toContain("#L3");
+    expect(html).toContain("미확인");
+    expect(html).toContain("미검증");
+    expect(html).toContain("9.34.0 ~ 9.36.4");
+    expect(html).toContain("9.37.0");
+  });
+});

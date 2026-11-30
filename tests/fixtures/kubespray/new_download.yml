@@ -1,0 +1,17 @@
+---
+runc_version: "{{ (runc_checksums['amd64'] | dict2items)[0].key }}"
+containerd_version: "{{ (containerd_archive_checksums['amd64'] | dict2items)[0].key }}"
+calico_version: "{{ (calicoctl_binary_checksums['amd64'] | dict2items)[0].key }}"
+calico_ctl_version: "{{ calico_version }}"
+flannel_version: 9.28.9
+cni_version: "{{ (cni_binary_checksums['amd64'] | dict2items)[0].key }}"
+cilium_version: "9.20.2"
+helm_version: "{{ (helm_archive_checksums['amd64'] | dict2items)[0].key }}"
+etcd_version: "{{ etcd_supported_versions[kube_major_version] }}"
+gateway_api_version: "{{ (gateway_api_standard_crds_checksums.no_arch | dict2items)[0].key }}"
+coredns_version: "{{ coredns_supported_versions[kube_major_version] }}"
+coredns_supported_versions:
+  '9.36': 9.14.2
+  '9.35': 9.12.4
+metrics_server_version: "9.9.0"
+cert_manager_version: "{{ lookup('env', 'X') }}"

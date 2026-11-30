@@ -8,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from .db.models import JobRun, LifecycleRecord, Product, ProductVersion
 from .lifecycle import history as lh
+from .compat import kubespray as ksp
 from .security import advisories as sec
 from .versions import releases as vr
 
@@ -48,7 +49,9 @@ def view(session: Session, today: date) -> dict:
     return {
         "metrics": {"security_pending": sec_sum["pending"], "security_urgent_new": len(sec_sum["new_urgent"]),"tracked_products": max(tracked, tracked_eos), "new_releases_7d": new_releases,
                     "pending_approval": eos_pending + ver_pending, "eos_within_90d": sum(1 for e in eos if e["days_left"] <= 90)},
-        "pending": {"lifecycle": eos_pending, "versions": ver_pending, "security": sec_sum["pending"]},
+        "pending": {"lifecycle": eos_pending, "versions": ver_pending, "security": sec_sum["pending"],
+                    "compatibility": sum(1 for r in ksp.matrix(session, published_only=False, limit=8)["releases"]
+                                         if r["approval"] == "pending")},
         "upcoming_eos": eos, "recent_runs": runs, "failed_sources": failed_sources,
         "security": sec.summary(session, datetime.now(timezone.utc) - timedelta(days=7)),
         "security_watch": sec.watch_state(session),
