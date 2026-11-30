@@ -13,7 +13,7 @@
 | Deployment `web` | `registry.local.cloud:5000/mckenna/web:<tag>` |
 | ConfigMap `mckenna-config` | 메일 OFF·모의 발송, 자동 공개 OFF, EOS 자동 수집 kubernetes·rocky·ubuntu |
 | Secret `mckenna-env` | **git에 없음.** 운영자가 `deploy/k8s/create-secret.sh`로 생성(무작위 값, 출력 안 함) |
-| HTTPRoute `mckenna-route` | 공용 `default/gateway`, 호스트 `mckenna.studiobasa.com` |
+| HTTPRoute `mckenna-route` | 공용 `default/gateway`, 호스트 `newsletter.studiobasa.com` |
 | Argo CD Application | `deploy/argocd/mckenna.yaml` (main 브랜치 `deploy/k8s`, 자동 동기화) |
 
 ## 배포 순서
@@ -29,7 +29,7 @@ kubectl -n mckenna get pods                         # postgres-0, api-*, web-* R
 kubectl -n mckenna port-forward svc/web 3000:3000   # → 브라우저 http://localhost:3000/login
 ```
 - port-forward는 DNS·인증서 변경 없이 바로 확인하는 방법이다(쿠키 Secure 설정도 localhost에서는 동작).
-- `https://mckenna.studiobasa.com` 으로 열려면: ① DNS(Cloudflare)에 레코드 추가 ② `default/letsencrypt-issuer-public-cert`의 dnsNames에 호스트 추가. 둘 다 공용 설정 변경이라 담당자가 결정한다.
+- `https://newsletter.studiobasa.com` 으로 열려면: ① DNS(Cloudflare)에 레코드 추가 ② `default/letsencrypt-issuer-public-cert`의 dnsNames에 호스트 추가. 둘 다 공용 설정 변경이라 담당자가 결정한다.
 
 ## 업데이트
 코드 변경을 main에 머지 → `scripts/release_images.sh`(승인 후) → 태그 변경 커밋을 main에 머지 → Argo CD가 자동 반영.
