@@ -73,3 +73,7 @@
 - 사용자 요청: Kubernetes(Argo CD) 또는 Linux 서버 중 적절한 곳에 배포해 직접 확인.
 - 결정: 클러스터의 다른 앱과 같은 방식으로 Kubernetes에 배포(GitHub `deploy/k8s` → Argo CD 자동 동기화, 사내 레지스트리 `registry.local.cloud:5000/mckenna`, NFS PVC, 공용 Gateway HTTPRoute). Helm 대신 kustomize(다른 앱과 동일한 평문 manifest 방식). Linux 서버용은 docs/14 Compose.
 - 비밀값은 git·Argo CD에 넣지 않고 운영자가 `create-secret.sh`로 Secret 생성. 이미지 푸시·Application 등록은 승인 후. 공개 호스트(DNS·공용 인증서)는 담당자 결정, 그 전에는 port-forward로 확인.
+
+## 2026-11-30 로그인 잠금 시간 표시
+- 사용자 요청: 비밀번호를 여러 번 틀려 잠겼을 때 얼마나 기다려야 하는지 알 수 없음 → 표시하거나 기능 제거.
+- 결정: 잠금은 유지(무차별 대입 방지)하고 남은 시간을 표시. 서버가 정확한 남은 초를 계산해 429에 담고, 화면은 카운트다운하며 버튼을 잠근다. 로그인 화면에 "15분 안에 5번 틀리면 잠김" 안내.

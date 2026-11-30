@@ -22,6 +22,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import hmac
+import math
 import os
 import re
 import secrets
@@ -291,9 +292,19 @@ class LoginThrottle:
         return xs
 
     def blocked(self, keys: list[str], now: float | None = None) -> bool:
+        return self.retry_after(keys, now) > 0
+
+    def retry_after(self, keys: list[str], now: float | None = None) -> int:
+        """Seconds until a login may be tried again (0 = not locked). Sliding window: the lock lifts
+        when enough old failures age out. Attempts while locked are not counted, so this is exact."""
         now = now if now is not None else time.time()
+        wait = 0.0
         with self._lock:
-            return any(len(self._recent(k, now)) >= self.max for k in keys)
+            for k in keys:
+                xs = self._recent(k, now)
+                if len(xs) >= self.max:
+                    wait = max(wait, xs[len(xs) - self.max] + self.window - now)
+        return int(math.ceil(wait)) if wait > 0 else 0
 
     def fail(self, keys: list[str], now: float | None = None) -> None:
         now = now if now is not None else time.time()

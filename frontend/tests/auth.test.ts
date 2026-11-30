@@ -23,3 +23,16 @@ describe("passwordHints", () => {
     expect(passwordHints("admin", "Correct-Horse-9x", "Correct-Horse-9y", "")).toContain("새 비밀번호 확인이 일치하지 않습니다.");
   });
 });
+
+describe("login lock message", () => {
+  it("formats the remaining wait", async () => {
+    const { formatWait, lockMessage, errorText, ApiError } = await import("@/lib/api");
+    expect(formatWait(0)).toBe("0초");
+    expect(formatWait(59.2)).toBe("1분");
+    expect(formatWait(61)).toBe("1분 1초");
+    expect(formatWait(900)).toBe("15분");
+    expect(lockMessage(125)).toContain("2분 5초 뒤에 다시 시도");
+    expect(errorText(new ApiError(429, "too many failed attempts", 30))).toContain("30초 뒤");
+    expect(errorText(new ApiError(429, "too many requests", 5))).toContain("5초 뒤");
+  });
+});
