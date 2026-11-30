@@ -46,6 +46,10 @@ def catalog(enabled_eos: list[str]) -> list[CatalogSource]:
     for slug, p in vr.CATALOG.items():
         out.append(CatalogSource(f"versions:{slug}", "versions", slug, p.name, "release", "GitHub API",
                                  vr.releases_url(p), f"https://github.com/{p.repo}/releases", "GitHub API terms"))
+    out.append(CatalogSource("kubespray:defaults", "kubespray", "kubespray", "Kubespray 기본값 (태그 커밋의 설정 파일)",
+                             "compatibility", "GitHub API + raw 파일", vr.releases_url(vr.CATALOG["kubespray"]),
+                             "https://github.com/kubernetes-sigs/kubespray/tree/master/roles/kubespray_defaults",
+                             "Apache-2.0 (repository)"))
     out.append(CatalogSource("security:kubernetes", "security", "kubernetes", "Kubernetes 공식 CVE 피드", "security",
                              "JSON Feed", sec.K8S_FEED, "https://kubernetes.io/docs/reference/issues-security/official-cve-feed/",
                              "CC BY 4.0 (LF Projects terms of use)"))
@@ -93,7 +97,7 @@ def view(session: Session, enabled_eos: list[str]) -> list[dict]:
         if src is not None:
             snap = session.scalar(select(SourceSnapshot).where(SourceSnapshot.source_id == src.id)
                                   .order_by(SourceSnapshot.retrieved_at.desc()).limit(1))
-        enabled = (c.job == "eos" and c.product in enabled_eos) or c.job in ("versions", "security")
+        enabled = (c.job == "eos" and c.product in enabled_eos) or c.job in ("versions", "security", "kubespray")
         rows.append({
             "key": c.key, "job": c.job, "product": c.product, "name": c.name, "kind": c.kind, "method": c.method,
             "page": c.page, "terms": c.terms, "enabled": enabled if c.job != "manual" else False,

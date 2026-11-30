@@ -1,0 +1,4 @@
+---
+kube_major_version: "{{ (kube_version | split('.'))[:-1] | join('.') }}"
+etcd_supported_versions:
+  '9.36': "{{ (etcd_binary_checksums['amd64'].keys() | select('version', '9.7', '<'))[0] }}"

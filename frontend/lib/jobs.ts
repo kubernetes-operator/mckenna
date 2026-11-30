@@ -28,7 +28,7 @@ export interface JobsResponse {
   security_watch?: { enabled: boolean; interval_minutes: number; updated_by: string | null; updated_at: string | null };
 }
 
-export const jobLabel: Record<string, string> = { eos: "EOS", versions: "버전", security: "보안 권고" };
+export const jobLabel: Record<string, string> = { eos: "EOS", versions: "버전", security: "보안 권고", kubespray: "Kubespray" };
 export const triggerLabel: Record<string, string> = { manual: "수동 (지금 수집)", scheduled: "정기", cli: "명령줄" };
 export const runStatusLabel: Record<string, string> = {
   succeeded: "성공", partial: "일부 실패", failed: "실패", running: "실행 중", queued: "대기", canceled: "취소",

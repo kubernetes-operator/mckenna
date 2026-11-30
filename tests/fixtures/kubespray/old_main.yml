@@ -1,0 +1,2 @@
+kube_version: v9.30.6
+kube_version_min_required: v9.28.0

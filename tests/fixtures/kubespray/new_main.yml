@@ -1,0 +1,4 @@
+---
+# FIXTURE
+kube_version: "{{ (kubelet_checksums['amd64'] | dict2items)[0].key }}"
+kube_version_min_required: "{{ (kubelet_checksums['amd64'] | dict2items)[-1].key }}"

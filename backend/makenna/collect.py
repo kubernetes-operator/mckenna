@@ -18,10 +18,11 @@ from .branding import FileObjectStore, InMemoryObjectStore
 from .config import Settings
 from .lifecycle import official as lo
 from .lifecycle.history import run_backfill
+from .compat import kubespray as ksp
 from .security import advisories as sec
 from .versions import releases as vr
 
-JOBS = ("eos", "versions", "security")
+JOBS = ("eos", "versions", "security", "kubespray")
 
 
 def main() -> int:
@@ -58,6 +59,9 @@ def main() -> int:
                                    mode="incremental", triggered_by=a.triggered_by, idempotency_key=key,
                                    years=settings.eos_history_years)
                 results[job] = {"status": run.status, "added": run.records_added, "revised": run.records_revised}
+            elif job == "kubespray":
+                run = ksp.collect(s, trigger=trigger, triggered_by=a.triggered_by, idempotency_key=key)
+                results[job] = {"status": run.status, "added": run.summary.get("added", 0)}
             elif job == "security":
                 run = sec.collect(s, trigger=trigger, triggered_by=a.triggered_by, idempotency_key=key)
                 results[job] = {"status": run.status, "added": run.summary.get("added", 0),

@@ -189,6 +189,12 @@ async function main() {
   await goto("/security");
   check("공개 보안 권고 화면(승인 UI 없음)", await waitFor(async () => { const t = await text(); return t.includes("CISA KEV") && !t.includes("모두 승인"); }));
 
+  // 6g. Kubespray 호환성: admin + public pages
+  await goto("/admin/compatibility");
+  check("관리자 Kubespray 호환성 화면", await waitFor(async () => (await text()).includes("Kubespray 호환성") && (await text()).includes("내부 검증")));
+  await goto("/compatibility");
+  check("공개 Kubespray 호환성 화면", await waitFor(async () => (await text()).includes("릴리스 태그별 기본 구성")));
+
   // 7. logout
   await goto("/admin/dashboard");
   await waitFor(async () => (await text()).includes("로그아웃"));

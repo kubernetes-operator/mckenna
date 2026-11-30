@@ -26,6 +26,7 @@ from ..lifecycle import official as lo
 from ..versions import releases as vr
 from .. import dashboard as dash
 from ..security import advisories as sec
+from ..compat import kubespray as ksp
 from .. import sources as srcs
 from ..mail import outbox as ob
 from ..mail import recipients as rc
@@ -134,6 +135,11 @@ class SourceTestIn(BaseModel):
     key: str = Field(min_length=3, max_length=80)
 
 
+class CompatActionIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=50)
+    note: str | None = Field(default=None, max_length=200)
+
+
 class WatchIn(BaseModel):
     enabled: bool
 
@@ -143,7 +149,7 @@ class VersionIdsIn(BaseModel):
 
 
 class JobIn(BaseModel):
-    type: Literal["lifecycle_backfill", "versions_collect", "security_collect"]
+    type: Literal["lifecycle_backfill", "versions_collect", "security_collect", "kubespray_collect"]
     idempotency_key: str = Field(min_length=8, max_length=128)
     mode: Literal["initial", "incremental", "manual"] = "manual"
     products: list[str] = []
@@ -172,6 +178,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     app.state.lifecycle_sources = lo.parse_enabled(settings.lifecycle_sources)  # fail fast on typos
     app.state.lifecycle_fetch = lo.fetch_official
     app.state.versions_fetch = vr.fetch_github
+    app.state.kubespray_fetch = {"api": vr.fetch_github, "raw": ksp.fetch_raw}
     app.state.security_fetch = {"k8s": lo.fetch_official, "gh": vr.fetch_github, "kev": sec.fetch_kev}
     app.state.settings = settings
     _today = today or (lambda: date.today())
@@ -487,12 +494,22 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
                 "jobs": [{"type": "lifecycle_backfill", "label": "EOS (공식 수명주기)", "targets": app.state.lifecycle_sources},
                          {"type": "versions_collect", "label": "버전 (공식 GitHub 릴리스)", "targets": list(vr.CATALOG)},
                          {"type": "security_collect", "label": "보안 권고 (공식 권고·CISA KEV)",
-                          "targets": ["kubernetes", *sec.GHSA_PROJECTS]}],
+                          "targets": ["kubernetes", *sec.GHSA_PROJECTS]},
+                         {"type": "kubespray_collect", "label": "Kubespray 호환성 (태그별 기본값)",
+                          "targets": [f"최근 {ksp.TAGS_SHOWN}개 릴리스"]}],
                 "security_watch": sec.watch_state(s),
                 "last_scheduled": last_sched, "runs": runs}
 
     @app.post("/api/v1/admin/jobs", status_code=202)
     def create_job(body: JobIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        if body.type == "kubespray_collect":
+            fx = app.state.kubespray_fetch
+            run = ksp.collect(s, fetch_api=fx["api"], fetch=fx["raw"], trigger="manual", triggered_by=p.subject,
+                              idempotency_key=body.idempotency_key)
+            audit(s, p, "job.kubespray_collect", f"job:{run.id}", {"status": run.status})
+            v = vr.run_view(run)
+            return {"job_id": v["id"], "type": body.type, "status": v["status"], "added": v["added"],
+                    "revised": 0, "unchanged": v["unchanged"], "products": v["products"]}
         if body.type == "security_collect":
             fx = app.state.security_fetch
             try:
@@ -596,6 +613,24 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             raise HTTPException(404, "unknown source")
         audit(s, p, "source.test", f"source:{body.key}", {"ok": res["ok"]})
         return res
+
+    # ------------------------------------------------------------------ Kubespray compatibility (Phase 3)
+    @app.get("/api/v1/admin/compatibility")
+    def admin_compat(s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        return ksp.matrix(s, published_only=False, limit=8)
+
+    @app.post("/api/v1/admin/compatibility/{action}")
+    def compat_action(action: Literal["approve", "unpublish", "validate", "unvalidate"], body: CompatActionIn,
+                      s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        """승인·공개 취소, and the manual 내부 검증 mark (with an optional note)."""
+        res = ksp.set_state(s, body.ids, actor=p.subject, action=action, note=body.note)
+        audit(s, p, f"compat.{action}", "compat", {"ids": [str(i) for i in body.ids], **res})
+        return res
+
+    @app.get("/api/v1/public/compatibility")
+    def public_compat(s: Session = Depends(db)):
+        return {**ksp.matrix(s, published_only=True),
+                "notice": "Kubespray 태그별 기본값(해당 커밋의 설정 파일 기준)입니다. 모든 OS·CNI 조합의 지원을 뜻하지 않습니다."}
 
     # ------------------------------------------------------------------ security (Phase 4)
     PriorityQ = Query(default=[])
