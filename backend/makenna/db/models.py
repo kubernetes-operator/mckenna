@@ -105,7 +105,31 @@ class ProductVersion(Base):
     channel: Mapped[str] = mapped_column(String(16), default="stable")
     release_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     evidence_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("source_snapshots.id"), nullable=True)
+    # ---- 0006: version tracking (Phase 2). Official release page + last check; publication approval
+    source_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    verified_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    approved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    unpublished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (UniqueConstraint("product_id", "normalized_version", "channel", name="uq_product_versions"),)
+
+
+class JobRun(Base):  # 0006 — collection runs other than EOS (versions, security, kubespray ...)
+    __tablename__ = "job_runs"
+    id: Mapped[uuid.UUID] = _pk()
+    job_type: Mapped[str] = mapped_column(String(32))
+    trigger: Mapped[str] = mapped_column(String(16))  # manual / scheduled / cli
+    triggered_by: Mapped[str] = mapped_column(String(64))
+    idempotency_key: Mapped[str] = mapped_column(String(128), unique=True)
+    status: Mapped[str] = mapped_column(String(16), default="running")
+    summary: Mapped[dict] = mapped_column(JSON, default=dict)
+    error: Mapped[str | None] = mapped_column(Text, nullable=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    __table_args__ = (
+        CheckConstraint("trigger in ('manual','scheduled','cli')", name="ck_job_runs_trigger"),
+        CheckConstraint("status in ('running','succeeded','partial','failed')", name="ck_job_runs_status"),
+    )
 
 
 class LifecycleBackfillRun(Base):  # 0002

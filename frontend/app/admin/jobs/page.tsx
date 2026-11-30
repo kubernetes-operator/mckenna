@@ -5,7 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AdminShell, Heading } from "@/components/Shell";
 import { useToast } from "@/components/Toast";
 import { api, errorText } from "@/lib/api";
-import { formatRunTime, runStatusLabel, triggerLabel, type JobsResponse } from "@/lib/jobs";
+import { formatRunTime, jobLabel, runStatusLabel, triggerLabel, type JobsResponse } from "@/lib/jobs";
 
 export default function AdminJobsPage() {
   const [data, setData] = useState<JobsResponse | null>(null);
@@ -21,29 +21,35 @@ export default function AdminJobsPage() {
 
   async function collectNow() {
     setBusy(true);
+    const types = (data?.jobs ?? []).map((j) => j.type).filter((t) => picked.size === 0 || picked.has(t));
+    const done: string[] = [];
     try {
-      const r = await api<{ status: string; added: number; revised: number; unchanged: number }>("/api/v1/admin/jobs", {
-        method: "POST",
-        body: JSON.stringify({ type: "lifecycle_backfill", mode: "manual", idempotency_key: `now-${crypto.randomUUID()}`, products: [...picked] }),
-      });
-      toast(`수집 ${runStatusLabel[r.status] ?? r.status} · 추가 ${r.added} · 변경 ${r.revised} · 동일 ${r.unchanged}`);
-      load();
+      for (const type of types) {  // one after another; each run is recorded separately
+        const r = await api<{ status: string; added: number; revised: number; unchanged: number }>("/api/v1/admin/jobs", {
+          method: "POST",
+          body: JSON.stringify({ type, mode: "manual", idempotency_key: `now-${crypto.randomUUID()}`, products: [] }),
+        });
+        const label = data?.jobs?.find((j) => j.type === type)?.label ?? type;
+        done.push(`${label} ${runStatusLabel[r.status] ?? r.status} (추가 ${r.added})`);
+      }
+      toast(done.join(" · "));
     } catch (e) {
-      toast(errorText(e));
+      toast([...done, errorText(e)].join(" · "));
     } finally {
       setBusy(false);
+      load();
     }
   }
 
   const toggle = (p: string) => setPicked((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; });
-  const sources = data?.sources ?? [];
+  const jobTypes = data?.jobs ?? [];
   const last = data?.last_scheduled;
 
   return (
     <AdminShell>
       <Heading title="작업 관리" sub="정기 자동 수집 · 긴급 시 지금 수집 · 수집 이력" />
       <div className="grid g3" style={{ marginBottom: 18 }}>
-        <div className="card"><div className="muted">자동 수집 대상</div><div className="metric">{data ? sources.length : "—"}</div><div className="muted">{sources.join(", ") || "꺼짐"}</div></div>
+        <div className="card"><div className="muted">자동 수집 대상</div><div className="metric">{data ? jobTypes.reduce((n, j) => n + j.targets.length, 0) : "—"}</div><div className="muted">{jobTypes.map((j) => `${j.label} ${j.targets.length}`).join(" · ") || "꺼짐"}</div></div>
         <div className="card"><div className="muted">정기 수집 일정</div><div className="metric" style={{ fontSize: 20 }}>{data ? data.schedule ?? "설정 안 됨" : "—"}</div><div className="muted">Kubernetes CronJob</div></div>
         <div className="card"><div className="muted">마지막 정기 수집</div><div className="metric" style={{ fontSize: 20 }}>{last ? formatRunTime(last.started_at) : "—"}</div><div className="muted">{last ? runStatusLabel[last.status] ?? last.status : "아직 실행 기록 없음"}</div></div>
       </div>
@@ -51,14 +57,14 @@ export default function AdminJobsPage() {
       <div className="card editor" style={{ marginBottom: 18 }}>
         <h2>지금 수집</h2>
         <p className="muted">긴급 상황 등 정기 일정까지 기다릴 수 없을 때 공식 출처를 바로 다시 확인합니다. 선택하지 않으면 전체를 수집합니다.
-          새로 들어온 날짜와 바뀐 날짜는 EOS / Lifecycle 화면에서 승인해야 공개됩니다.</p>
+          새로 들어온 정보는 EOS / 버전 추적 화면에서 승인해야 공개됩니다.</p>
         <div className="filters" style={{ alignItems: "center" }}>
-          {sources.map((p) => (
-            <label key={p} style={{ display: "inline-flex", gap: 6, alignItems: "center", margin: 0 }}>
-              <input type="checkbox" style={{ width: "auto" }} checked={picked.has(p)} onChange={() => toggle(p)} />{p}
+          {jobTypes.map((j) => (
+            <label key={j.type} style={{ display: "inline-flex", gap: 6, alignItems: "center", margin: 0 }}>
+              <input type="checkbox" style={{ width: "auto" }} checked={picked.has(j.type)} onChange={() => toggle(j.type)} />{j.label}
             </label>
           ))}
-          <button className="primary" style={{ width: "auto" }} onClick={collectNow} disabled={busy || sources.length === 0}>
+          <button className="primary" style={{ width: "auto" }} onClick={collectNow} disabled={busy || jobTypes.length === 0}>
             {busy ? "공식 출처 확인 중…" : picked.size ? `선택한 ${picked.size}개 지금 수집` : "전체 지금 수집"}
           </button>
         </div>
@@ -70,11 +76,12 @@ export default function AdminJobsPage() {
         {error ? <p className="muted">{error}</p> : (
           <div style={{ overflow: "auto" }}>
             <table>
-              <thead><tr><th>시작</th><th>방식</th><th>실행</th><th>상태</th><th>제품별 결과</th><th>추가</th><th>변경</th><th>동일</th></tr></thead>
+              <thead><tr><th>시작</th><th>종류</th><th>방식</th><th>실행</th><th>상태</th><th>제품별 결과</th><th>추가</th><th>변경</th><th>동일</th></tr></thead>
               <tbody>
                 {(data?.runs ?? []).map((r) => (
                   <tr key={r.id}>
                     <td>{formatRunTime(r.started_at)}</td>
+                    <td>{jobLabel[r.job ?? "eos"] ?? r.job}</td>
                     <td><span className="tag">{triggerLabel[r.trigger] ?? r.trigger}</span></td>
                     <td>{r.trigger === "manual" ? r.triggered_by : "—"}</td>
                     <td><span className={`tag ${r.status === "succeeded" ? "" : "urgent"}`}>{runStatusLabel[r.status] ?? r.status}</span></td>

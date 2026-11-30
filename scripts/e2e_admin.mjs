@@ -163,6 +163,12 @@ async function main() {
   check("작업 관리: 정기 일정·지금 수집·수집 이력", await waitFor(async () => { const t = await text();
     return t.includes("정기 수집 일정") && t.includes("지금 수집") && t.includes("수동 (지금 수집)"); }));
 
+  // 6d. 버전 추적: admin + public pages render (no live GitHub call in E2E)
+  await goto("/admin/versions");
+  check("관리자 버전 추적 화면", await waitFor(async () => { const t = await text(); return t.includes("버전 추적") && t.includes("이 목록의 대기 항목 모두 승인"); }));
+  await goto("/versions");
+  check("공개 버전 추적 화면(승인 UI 없음)", await waitFor(async () => { const t = await text(); return t.includes("추적 제품") && !t.includes("모두 승인"); }));
+
   // 7. logout
   await goto("/admin/dashboard");
   await waitFor(async () => (await text()).includes("로그아웃"));

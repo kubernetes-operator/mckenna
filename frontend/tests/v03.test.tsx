@@ -173,3 +173,29 @@ describe("최종 확인일 / 확인 페이지", () => {
     expect(html).toMatch(/<a class="evidence" href="https:\/\/access\.redhat\.com\/product-life-cycles\/"[^>]*>확인 페이지<\/a>/);
   });
 });
+
+describe("Versions (Phase 2)", () => {
+  it("public table has no approval controls; links release pages safely", async () => {
+    const { VersionsTable } = await import("@/components/VersionsView");
+    const items = [{ product: "FIXTURE", product_slug: "fixture", repo: "example/fixture", rows: [
+      { version: "9.2.1", minor: "9.2", channel: "stable", kind: "latest" as const, released_at: "2099-02-10T00:00:00Z",
+        source_url: "https://github.com/example/fixture/releases/tag/v9.2.1", verified_at: null, support: "supported" as const, eos_end_date: "2100-01-01" },
+      { version: "9.3.0-rc.1", minor: "9.3", channel: "prerelease", kind: "prerelease" as const, released_at: null,
+        source_url: "javascript:alert(1)", verified_at: null }] }];
+    const html = renderToStaticMarkup(<VersionsTable items={items} />);
+    expect(html).toContain("최신 안정판");
+    expect(html).toContain("지원 중");
+    expect(html).not.toContain("javascript:");
+    expect(html).not.toContain("공개 상태");
+    const adm = renderToStaticMarkup(<VersionsTable items={[{ ...items[0], rows: [{ ...items[0].rows[0], id: "a", approval: "pending" as const }] }]} admin selected={new Set()} toggle={() => {}} />);
+    expect(adm).toContain("승인 대기");
+  });
+  it("counts recent stable releases", async () => {
+    const { recentReleases } = await import("@/lib/versions");
+    const now = new Date("2099-02-12T00:00:00Z");
+    const rows = [{ version: "1", minor: null, channel: "stable", kind: "latest" as const, released_at: "2099-02-10T00:00:00Z", source_url: null, verified_at: null },
+      { version: "2", minor: null, channel: "prerelease", kind: "prerelease" as const, released_at: "2099-02-11T00:00:00Z", source_url: null, verified_at: null },
+      { version: "3", minor: null, channel: "stable", kind: "minor" as const, released_at: "2099-01-01T00:00:00Z", source_url: null, verified_at: null }];
+    expect(recentReleases([{ product: "x", product_slug: "x", repo: "x", rows }], 7, now)).toBe(1);
+  });
+});
