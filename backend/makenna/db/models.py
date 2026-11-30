@@ -217,6 +217,9 @@ class Report(Base):
     id: Mapped[uuid.UUID] = _pk()
     kind: Mapped[str] = mapped_column(String(16))  # weekly/security
     issue_key: Mapped[str] = mapped_column(String(64), unique=True)
+    # ---- 0009
+    created_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True, default=utcnow)
+    created_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
 
 
 class ReportRevision(Base):
@@ -229,6 +232,10 @@ class ReportRevision(Base):
     author: Mapped[str] = mapped_column(String(255))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     content_hash: Mapped[str] = mapped_column(String(64))
+    # ---- 0009: Report Studio
+    note: Mapped[str | None] = mapped_column(String(200), nullable=True)  # what changed in this revision
+    approved_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    approved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     __table_args__ = (UniqueConstraint("report_id", "revision_no", name="uq_report_revisions"),)
 
 
@@ -270,6 +277,9 @@ class Publication(Base):
     withdrawn_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     # 0002: NULL = no company info -> v0.2 header
     branding_revision_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("branding_revisions.id"), nullable=True)
+    # ---- 0009
+    published_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    pdf_pages: Mapped[int | None] = mapped_column(Integer, nullable=True)  # None = PDF not generated
 
 
 # --------------------------------------------------------------------------- 0002 mail
