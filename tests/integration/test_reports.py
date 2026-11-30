@@ -171,3 +171,18 @@ def test_publish_renders_one_page_pdf(c, monkeypatch):
     assert r.status_code == 200, r.text
     assert r.json()["publications"][0]["pdf_pages"] == 1
     assert c.get("/api/v1/public/reports/weekly-2099-w11/pdf").content.startswith(b"%PDF")
+
+
+def test_public_home_uses_published_data_only(c):
+    h = c.get("/api/v1/public/home").json()
+    assert h["latest_issue"] is None
+    assert h["metrics"]["urgent_advisories"] == 1 and h["security_watch"][0]["advisory_id"] == "GHSA-aaaa-0001-0001"
+    assert {v["version"] for v in h["recent_versions"]} == {"9.2.1", "9.20.2"}  # 9.20.3 unapproved
+    assert h["metrics"]["eos_within_90d"] == 1
+    rep = create(c)
+    rid = rep["id"]
+    c.patch(f"/api/v1/admin/reports/{rid}/draft", headers=H["editor"], json={
+        "base_revision_no": 1, "edits": {"blocks": [{"key": "topic", "title": "홈 토픽", "summary": SUMMARY}]}})
+    c.post(f"/api/v1/admin/reports/{rid}/approve", headers=H["pub"], json={"revision_no": 2})
+    c.post(f"/api/v1/admin/reports/{rid}/publish", headers=H["pub"], json={"revision_no": 2})
+    assert c.get("/api/v1/public/home").json()["latest_issue"]["slug"] == "weekly-2099-w11"

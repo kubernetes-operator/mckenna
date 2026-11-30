@@ -29,6 +29,7 @@ from .. import dashboard as dash
 from ..security import advisories as sec
 from ..compat import kubespray as ksp
 from ..reports import studio as rs
+from .. import portal
 from .. import sources as srcs
 from ..mail import outbox as ob
 from ..mail import recipients as rc
@@ -711,6 +712,11 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
             pub.withdrawn_at = rs.utcnow()
         audit(s, p, "publication.withdraw", f"publication:{pub.id}", {"slug": pub.slug})
         return rs.pub_view(s, pub)
+
+    @app.get("/api/v1/public/home")
+    def public_home(s: Session = Depends(db)):
+        """공개 홈: published data only (approved versions/advisories/EOS, published issues)."""
+        return portal.home(s, _today())
 
     @app.get("/api/v1/public/reports")
     def public_reports(kind: Literal["weekly", "security"] | None = None, s: Session = Depends(db)):
