@@ -1,0 +1,32 @@
+# 보안 권고 (로드맵 4단계)
+
+## 출처 (공식, 읽기 전용, 1회 조회/출처, 재시도 없음)
+| 출처 | 내용 | 이용 조건 |
+|---|---|---|
+| Kubernetes 공식 CVE 피드 `kubernetes.io/docs/reference/issues-security/official-cve-feed/index.json` | Kubernetes CVE, 상태(fixed/open), 제조사 기재 CVSS | CC BY 4.0 |
+| 프로젝트별 GitHub 보안 권고 `api.github.com/repos/<repo>/security-advisories` | Kubespray, Cilium, Calico, containerd, runc, CoreDNS, etcd, Gateway API, Envoy, Helm의 GHSA, 영향 범위·패치 버전 | GitHub API 약관 |
+| CISA KEV `www.cisa.gov/.../known_exploited_vulnerabilities.json` | 실제 악용 확인 CVE 목록 | 미국 정부 저작물(퍼블릭 도메인) |
+
+- Kubernetes 피드의 CVSS 문구는 형식이 제각각이라, "CVSS Rating" 부분에 **적힌 값만** 읽는다(점수로 심각도를 계산하지 않음). 없으면 미확인.
+- 초안(draft) 권고, 다른 저장소를 가리키는 링크, CVE 형식이 아닌 ID는 건너뛴다.
+
+## 우선순위 (docs/04)
+P0 = CISA KEV 등재(실제 악용) · P1 = Critical · P2 = High · P3 = Medium/Low · 미확인 = 심각도 미기재. CVSS만으로 정하지 않는다.
+
+## 변경 추적 · 공개
+- (발행처, 권고 ID)별 1행. 내용 hash가 바뀌면 `advisory_revisions`에 바뀐 항목과 함께 기록(심각도 상향, 패치 버전, 철회 등). 덮어쓰기만 하지 않는다.
+- 공개 화면은 **승인 시점의 내용(snapshot)** 을 보여 준다. 이후 제조사가 수정하면 관리자 화면에 "변경됨 · 재승인 필요"로 표시되고, 재승인 전까지 공개 내용은 그대로다.
+- 공개 취소 가능. 고객 환경 영향은 별도 확인이 필요하다는 안내를 공개 화면에 표시.
+
+## 수집 · 감시
+- 작업 관리 > `지금 수집` > "보안 권고 (공식 권고·CISA KEV)" — 긴급 시 즉시 실행.
+- **보안 감시** 켜기/끄기(작업 관리): 켜면 15분마다(CronJob `security-watch`, 배포 승인 후 추가) 수집. 꺼져 있으면 CronJob이 바로 종료(`python -m makenna.collect --watch`).
+- 정기 수집(`makenna.collect`)에 보안 권고 포함.
+- GitHub 비인증 한도 60회/시간: 감시(10회/15분 = 40회/시간) + 버전 수집을 함께 쓰려면 운영자가 Secret에 읽기 전용 `GITHUB_TOKEN` 추가를 권장.
+
+## 화면 · API
+- 공개 `/security` (CSV), 관리자 보안 권고(필터: 우선순위·승인 대기·변경됨, 승인·공개 취소), 대시보드 "새 긴급 보안 권고(7일)".
+- `GET /api/v1/admin/security`, `POST /api/v1/admin/security/{approve,unpublish}`, `PUT /api/v1/admin/security/watch`, `GET /api/v1/public/security`, `POST /api/v1/admin/jobs {type: security_collect}`. DB 0007.
+
+## 아직 없음
+- 신규 P0/P1 발생 시 메일 알림과 긴급 리포트 초안 자동 생성(5·6단계에서 연결). OS(Ubuntu/RHEL/Rocky/Windows) 보안 공지, NVD/OSV/EPSS 보완은 미수집 범위로 명시.

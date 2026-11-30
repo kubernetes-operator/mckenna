@@ -25,6 +25,7 @@ from ..lifecycle import manual as lm
 from ..lifecycle import official as lo
 from ..versions import releases as vr
 from .. import dashboard as dash
+from ..security import advisories as sec
 from .. import sources as srcs
 from ..mail import outbox as ob
 from ..mail import recipients as rc
@@ -133,12 +134,16 @@ class SourceTestIn(BaseModel):
     key: str = Field(min_length=3, max_length=80)
 
 
+class WatchIn(BaseModel):
+    enabled: bool
+
+
 class VersionIdsIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
 
 
 class JobIn(BaseModel):
-    type: Literal["lifecycle_backfill", "versions_collect"]
+    type: Literal["lifecycle_backfill", "versions_collect", "security_collect"]
     idempotency_key: str = Field(min_length=8, max_length=128)
     mode: Literal["initial", "incremental", "manual"] = "manual"
     products: list[str] = []
@@ -167,6 +172,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     app.state.lifecycle_sources = lo.parse_enabled(settings.lifecycle_sources)  # fail fast on typos
     app.state.lifecycle_fetch = lo.fetch_official
     app.state.versions_fetch = vr.fetch_github
+    app.state.security_fetch = {"k8s": lo.fetch_official, "gh": vr.fetch_github, "kev": sec.fetch_kev}
     app.state.settings = settings
     _today = today or (lambda: date.today())
 
@@ -479,12 +485,25 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         last_sched = next((r for r in runs if r["trigger"] == "scheduled"), None)
         return {"sources": app.state.lifecycle_sources, "schedule": settings.collect_schedule or None,
                 "jobs": [{"type": "lifecycle_backfill", "label": "EOS (공식 수명주기)", "targets": app.state.lifecycle_sources},
-                         {"type": "versions_collect", "label": "버전 (공식 GitHub 릴리스)", "targets": list(vr.CATALOG)}],
-                "last_scheduled": last_sched, "runs": runs,
-                "pending_security": "보안 권고 수집은 로드맵 4단계에서 이 화면에 추가됩니다."}
+                         {"type": "versions_collect", "label": "버전 (공식 GitHub 릴리스)", "targets": list(vr.CATALOG)},
+                         {"type": "security_collect", "label": "보안 권고 (공식 권고·CISA KEV)",
+                          "targets": ["kubernetes", *sec.GHSA_PROJECTS]}],
+                "security_watch": sec.watch_state(s),
+                "last_scheduled": last_sched, "runs": runs}
 
     @app.post("/api/v1/admin/jobs", status_code=202)
     def create_job(body: JobIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        if body.type == "security_collect":
+            fx = app.state.security_fetch
+            try:
+                run = sec.collect(s, fetch_k8s=fx["k8s"], fetch_gh=fx["gh"], fetch_kev_=fx["kev"], projects=body.products,
+                                  trigger="manual", triggered_by=p.subject, idempotency_key=body.idempotency_key)
+            except ValueError as exc:
+                bad(exc)
+            audit(s, p, "job.security_collect", f"job:{run.id}", {"status": run.status})
+            v = vr.run_view(run)
+            return {"job_id": v["id"], "type": body.type, "status": v["status"], "added": v["added"],
+                    "revised": v["revised"], "unchanged": v["unchanged"], "products": v["products"]}
         if body.type == "versions_collect":
             try:
                 run = vr.collect(s, products=body.products, fetch=app.state.versions_fetch, trigger="manual",
@@ -571,11 +590,62 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     def test_source(body: SourceTestIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
         """Connection test of a catalog source (fetch + parse, nothing stored). Only known keys."""
         try:
-            res = srcs.test(body.key, eos_fetch=app.state.lifecycle_fetch, gh_fetch=app.state.versions_fetch)
+            res = srcs.test(body.key, eos_fetch=app.state.lifecycle_fetch, gh_fetch=app.state.versions_fetch,
+                            kev_fetch=app.state.security_fetch["kev"])
         except KeyError:
             raise HTTPException(404, "unknown source")
         audit(s, p, "source.test", f"source:{body.key}", {"ok": res["ok"]})
         return res
+
+    # ------------------------------------------------------------------ security (Phase 4)
+    PriorityQ = Query(default=[])
+
+    @app.get("/api/v1/admin/security")
+    def admin_security(priority: list[str] = PriorityQ, product: str | None = Query(default=None, max_length=64),
+                       state: Literal["all", "pending", "changed"] = "all", q: str | None = Query(default=None, max_length=64),
+                       s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        items = sec.admin_list(s, priority_in=priority, product=product, state=state, q=q)
+        from datetime import datetime as _dt, timedelta as _td, timezone as _tz
+        return {"items": items, "summary": sec.summary(s, _dt.now(_tz.utc) - _td(days=7)), "watch": sec.watch_state(s)}
+
+    @app.post("/api/v1/admin/security/approve")
+    def approve_security(body: VersionIdsIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        res = sec.set_approval(s, body.ids, actor=p.subject, approve=True)
+        audit(s, p, "security.approve", "security:approve", {"ids": [str(i) for i in body.ids], **res})
+        return res
+
+    @app.post("/api/v1/admin/security/unpublish")
+    def unpublish_security(body: VersionIdsIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        res = sec.set_approval(s, body.ids, actor=p.subject, approve=False)
+        audit(s, p, "security.unpublish", "security:unpublish", {"ids": [str(i) for i in body.ids], **res})
+        return res
+
+    @app.put("/api/v1/admin/security/watch")
+    def set_security_watch(body: WatchIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        """보안 감시 on/off. The 15-minute CronJob checks this and exits immediately when off."""
+        st = sec.set_watch(s, body.enabled, p.subject)
+        audit(s, p, "security.watch", "security:watch", {"enabled": body.enabled})
+        return st
+
+    @app.get("/api/v1/public/security")
+    def public_security(priority: list[str] = PriorityQ, product: str | None = Query(default=None, max_length=64),
+                        q: str | None = Query(default=None, max_length=64),
+                        format: Literal["json", "csv"] = "json", s: Session = Depends(db)):
+        """Approved snapshots only (a later vendor revision is shown after re-approval)."""
+        items = sec.public_list(s, priority_in=priority, product=product, q=q)
+        if format == "csv":
+            import csv as _csv
+            import io as _io
+            cols = ["priority", "advisory_id", "cves", "product_slug", "title", "severity", "cvss_score", "kev",
+                    "published_at", "source_url", "verified_at"]
+            buf = _io.StringIO()
+            w = _csv.writer(buf, lineterminator="\n")
+            w.writerow(cols)
+            for r in items:
+                w.writerow([lh._csv_safe(" ".join(r[c]) if c == "cves" else r.get(c)) for c in cols])
+            return Response("\ufeff" + buf.getvalue(), media_type="text/csv; charset=utf-8",
+                            headers={"Content-Disposition": 'attachment; filename="security.csv"'})
+        return {"items": items, "notice": "공식 보안 권고와 CISA KEV 기준입니다. 관리자 승인 후 공개되며, 고객 환경 영향은 별도 확인이 필요합니다."}
 
     # ------------------------------------------------------------------ versions (Phase 2)
     @app.get("/api/v1/admin/versions")

@@ -1,0 +1,13 @@
+{
+ "title": "FIXTURE KEV",
+ "vulnerabilities": [
+  {
+   "cveID": "CVE-2099-1001",
+   "dateAdded": "2099-02-12"
+  },
+  {
+   "cveID": "CVE-2099-9999",
+   "dateAdded": "2099-01-01"
+  }
+ ]
+}

@@ -41,6 +41,16 @@ export default function AdminJobsPage() {
     }
   }
 
+  async function toggleWatch() {
+    setBusy(true);
+    try {
+      const r = await api<{ enabled: boolean }>("/api/v1/admin/security/watch", {
+        method: "PUT", body: JSON.stringify({ enabled: !data?.security_watch?.enabled }) });
+      toast(r.enabled ? "보안 감시를 켰습니다" : "보안 감시를 껐습니다");
+      load();
+    } catch (e) { toast(errorText(e)); } finally { setBusy(false); }
+  }
+
   const toggle = (p: string) => setPicked((s) => { const n = new Set(s); if (n.has(p)) n.delete(p); else n.add(p); return n; });
   const jobTypes = data?.jobs ?? [];
   const last = data?.last_scheduled;
@@ -68,7 +78,17 @@ export default function AdminJobsPage() {
             {busy ? "공식 출처 확인 중…" : picked.size ? `선택한 ${picked.size}개 지금 수집` : "전체 지금 수집"}
           </button>
         </div>
-        <p className="muted">{data?.pending_security}</p>
+      </div>
+
+      <div className="card editor" style={{ marginBottom: 18 }}>
+        <h2>보안 감시</h2>
+        <p className="muted">켜면 {data?.security_watch?.interval_minutes ?? 15}분마다 공식 보안 권고와 CISA KEV를 확인해 신규·변경 권고를 찾습니다(Kubernetes CronJob).
+          새로 찾은 권고는 보안 권고 화면에서 승인해야 공개됩니다. 긴급 시에는 위의 `지금 수집`에서 "보안 권고"만 골라 바로 실행하세요.</p>
+        <div className="filters" style={{ alignItems: "center" }}>
+          <span>현재: <b>{data?.security_watch?.enabled ? "켜짐" : "꺼짐"}</b>
+            {data?.security_watch?.updated_by ? <span className="muted"> · {data.security_watch.updated_by} {formatRunTime(data.security_watch.updated_at)}</span> : null}</span>
+          <button type="button" disabled={busy || !data} onClick={toggleWatch}>{data?.security_watch?.enabled ? "보안 감시 끄기" : "보안 감시 켜기"}</button>
+        </div>
       </div>
 
       <div className="card">

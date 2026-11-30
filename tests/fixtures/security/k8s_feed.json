@@ -1,0 +1,43 @@
+{
+ "version": "https://jsonfeed.org/version/1.1",
+ "title": "FIXTURE",
+ "items": [
+  {
+   "id": "CVE-2099-0001",
+   "url": "https://github.com/kubernetes/kubernetes/issues/999001",
+   "external_url": "https://www.cve.org/cverecord?id=CVE-2099-0001",
+   "summary": "FIXTURE kubelet issue",
+   "content_text": "CVSS Rating: [CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H](https://www.first.org/cvss/calculator/3.1#CVSS:3.1/AV:N) - Critical (9.8)",
+   "date_published": "2099-02-01T00:00:00Z",
+   "status": "fixed"
+  },
+  {
+   "id": "CVE-2099-0002",
+   "url": "https://github.com/kubernetes/kubernetes/issues/999002",
+   "summary": "FIXTURE apiserver issue",
+   "content_text": "CVSS Rating: 4.3 (Medium) [CVSS:3.1/AV:N/AC:L/PR:L/UI:N/S:U/C:L/I:N/A:N](https://x)",
+   "date_published": "2099-02-02T00:00:00Z",
+   "status": "open"
+  },
+  {
+   "id": "CVE-2099-0003",
+   "url": "https://github.com/kubernetes/kubernetes/issues/999003",
+   "summary": "FIXTURE no rating",
+   "content_text": "details only",
+   "date_published": "2099-01-01T00:00:00Z",
+   "status": "fixed"
+  },
+  {
+   "id": "not-a-cve",
+   "url": "https://github.com/kubernetes/kubernetes/issues/1",
+   "summary": "x",
+   "content_text": ""
+  },
+  {
+   "id": "CVE-2099-0004",
+   "url": "https://evil.example/x",
+   "summary": "foreign link",
+   "content_text": ""
+  }
+ ]
+}

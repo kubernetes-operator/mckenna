@@ -8,12 +8,13 @@ import { formatRunTime, jobLabel, runStatusLabel, triggerLabel, type JobRun } fr
 import { formatEndDate, phaseLabels, safeEvidenceUrl } from "@/lib/lifecycle";
 
 interface Dash {
-  metrics: { tracked_products: number; new_releases_7d: number; pending_approval: number; eos_within_90d: number };
-  pending: { lifecycle: number; versions: number };
+  metrics: { tracked_products: number; new_releases_7d: number; pending_approval: number; eos_within_90d: number; security_pending: number; security_urgent_new: number };
+  pending: { lifecycle: number; versions: number; security: number };
+  security_watch: { enabled: boolean };
   upcoming_eos: { product: string; branch: string; phase: string; end_date: string; precision: string; days_left: number; bucket: number; source_url: string | null }[];
   recent_runs: JobRun[];
   failed_sources: string[];
-  security: string;
+  security: { new_urgent: { advisory_id: string; title: string; priority: string; source_url: string }[]; by_priority: Record<string, number> };
 }
 
 export default function AdminDashboard() {
@@ -29,7 +30,8 @@ export default function AdminDashboard() {
       <div className="grid g4" style={{ marginBottom: 18 }}>
         <div className="card"><div className="muted">추적 제품</div><div className="metric">{v(m?.tracked_products)}</div><div className="muted">버전·EOS 수집 대상</div></div>
         <div className="card"><div className="muted">최근 7일 신규 릴리스</div><div className="metric">{v(m?.new_releases_7d)}</div><div className="muted">안정판</div></div>
-        <div className="card"><div className="muted">승인 대기</div><div className="metric">{v(m?.pending_approval)}</div><div className="muted">EOS {v(d?.pending.lifecycle)} · 버전 {v(d?.pending.versions)}</div></div>
+        <div className="card"><div className="muted">승인 대기</div><div className="metric">{v(m?.pending_approval)}</div><div className="muted">EOS {v(d?.pending.lifecycle)} · 버전 {v(d?.pending.versions)} · 보안 {v(d?.pending.security)}</div></div>
+        <div className="card"><div className="muted">새 긴급 보안 권고 (7일)</div><div className="metric">{v(m?.security_urgent_new)}</div><div className="muted">P0·P1 · 감시 {d?.security_watch.enabled ? "켜짐" : "꺼짐"}</div></div>
         <div className="card"><div className="muted">90일 이내 EOS</div><div className="metric">{v(m?.eos_within_90d)}</div><div className="muted">공개 승인된 기록 기준</div></div>
       </div>
       <div className="grid split">
@@ -54,7 +56,12 @@ export default function AdminDashboard() {
           <div className="line"><Link href="/admin/lifecycle">EOS 승인 대기 {v(d?.pending.lifecycle)}건</Link></div>
           <div className="line"><Link href="/admin/versions">버전 승인 대기 {v(d?.pending.versions)}건</Link></div>
           <div className="line">{d?.failed_sources.length ? <Link href="/admin/sources">최근 수집 실패 출처: {d.failed_sources.join(", ")}</Link> : <span className="muted">최근 수집 실패 없음</span>}</div>
-          <div className="line muted">{d?.security}</div>
+          <div className="line"><Link href="/admin/security">보안 권고 승인 대기 {v(d?.pending.security)}건</Link></div>
+          {(d?.security.new_urgent ?? []).map((a) => {
+            const href = safeEvidenceUrl(a.source_url);
+            return <div className="line" key={a.advisory_id}><span className="tag urgent">{a.priority}</span> {a.advisory_id} {a.title}
+              {href ? <> · <a className="evidence" href={href} target="_blank" rel="noopener noreferrer">공식 권고</a></> : null}</div>;
+          })}
         </div>
       </div>
       <div className="card section">

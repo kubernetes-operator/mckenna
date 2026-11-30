@@ -177,6 +177,18 @@ async function main() {
   check("출처 관리: 공식 출처 목록·연결 테스트 버튼", await waitFor(async () => { const t = await text();
     return t.includes("공식 출처 관리") && t.includes("연결 테스트") && t.includes("직접 입력"); }));
 
+  // 6f. 보안 권고: admin page, watch toggle (setting only, no live fetch), public page
+  await goto("/admin/security");
+  check("관리자 보안 권고 화면", await waitFor(async () => { const t = await text(); return t.includes("P0 실제 악용") && t.includes("대기·변경 항목 모두 승인"); }));
+  await goto("/admin/jobs");
+  await waitFor(async () => (await text()).includes("보안 감시 켜기"));
+  await click("보안 감시 켜기");
+  check("보안 감시 켜기/끄기", await waitFor(async () => (await text()).includes("보안 감시 끄기")));
+  await click("보안 감시 끄기");
+  await waitFor(async () => (await text()).includes("보안 감시 켜기"));
+  await goto("/security");
+  check("공개 보안 권고 화면(승인 UI 없음)", await waitFor(async () => { const t = await text(); return t.includes("CISA KEV") && !t.includes("모두 승인"); }));
+
   // 7. logout
   await goto("/admin/dashboard");
   await waitFor(async () => (await text()).includes("로그아웃"));

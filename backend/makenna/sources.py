@@ -15,6 +15,7 @@ from sqlalchemy.orm import Session
 from .db.models import JobRun, LifecycleBackfillRun, Source, SourceSnapshot
 from .lifecycle import manual as lm
 from .lifecycle import official as lo
+from .security import advisories as sec
 from .versions import releases as vr
 
 
@@ -45,6 +46,16 @@ def catalog(enabled_eos: list[str]) -> list[CatalogSource]:
     for slug, p in vr.CATALOG.items():
         out.append(CatalogSource(f"versions:{slug}", "versions", slug, p.name, "release", "GitHub API",
                                  vr.releases_url(p), f"https://github.com/{p.repo}/releases", "GitHub API terms"))
+    out.append(CatalogSource("security:kubernetes", "security", "kubernetes", "Kubernetes 공식 CVE 피드", "security",
+                             "JSON Feed", sec.K8S_FEED, "https://kubernetes.io/docs/reference/issues-security/official-cve-feed/",
+                             "CC BY 4.0 (LF Projects terms of use)"))
+    for slug in sec.GHSA_PROJECTS:
+        p = vr.CATALOG[slug]
+        out.append(CatalogSource(f"security:{slug}", "security", slug, f"{p.name} 보안 권고", "security", "GitHub API",
+                                 sec.ghsa_url(slug), f"https://github.com/{p.repo}/security/advisories", "GitHub API terms"))
+    out.append(CatalogSource("security:cisa-kev", "security", "cisa-kev", "CISA KEV (실제 악용 취약점)", "security", "JSON",
+                             sec.KEV_URL, "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
+                             "U.S. Government work (public domain)"))
     return out
 
 
@@ -82,7 +93,7 @@ def view(session: Session, enabled_eos: list[str]) -> list[dict]:
         if src is not None:
             snap = session.scalar(select(SourceSnapshot).where(SourceSnapshot.source_id == src.id)
                                   .order_by(SourceSnapshot.retrieved_at.desc()).limit(1))
-        enabled = (c.job == "eos" and c.product in enabled_eos) or c.job == "versions"
+        enabled = (c.job == "eos" and c.product in enabled_eos) or c.job in ("versions", "security")
         rows.append({
             "key": c.key, "job": c.job, "product": c.product, "name": c.name, "kind": c.kind, "method": c.method,
             "page": c.page, "terms": c.terms, "enabled": enabled if c.job != "manual" else False,
@@ -90,13 +101,15 @@ def view(session: Session, enabled_eos: list[str]) -> list[dict]:
             "last_snapshot": {"retrieved_at": snap.retrieved_at.isoformat(), "sha256": snap.hash,
                               "http_status": snap.http_status} if snap is not None else None,
             "last_error": fails.get(c.key),
-            "testable": c.job in ("eos", "versions"),
+            "testable": c.job in ("eos", "versions", "security"),
         })
     return rows
 
 
-def test(key: str, *, eos_fetch: Callable = lo.fetch_official, gh_fetch: Callable = vr.fetch_github) -> dict:
+def test(key: str, *, eos_fetch: Callable = lo.fetch_official, gh_fetch: Callable = vr.fetch_github,
+         kev_fetch: Callable | None = None) -> dict:
     """Fetch + parse one catalog source without storing anything."""
+    kev_fetch = kev_fetch or sec.fetch_kev
     job, _, slug = key.partition(":")
     t0 = time.monotonic()
     try:
@@ -106,6 +119,15 @@ def test(key: str, *, eos_fetch: Callable = lo.fetch_official, gh_fetch: Callabl
             for u in urls:
                 f = eos_fetch(u)
                 n += len(parser(f))
+        elif job == "security" and slug == "kubernetes":
+            f = eos_fetch(sec.K8S_FEED)
+            n = len(sec.parse_k8s_feed(f))
+        elif job == "security" and slug == "cisa-kev":
+            f = kev_fetch(sec.KEV_URL)
+            n = len(sec.parse_kev(f))
+        elif job == "security" and slug in sec.GHSA_PROJECTS:
+            f = gh_fetch(sec.ghsa_url(slug))
+            n = len(sec.parse_ghsa(f, slug))
         elif job == "versions" and slug in vr.CATALOG:
             p = vr.CATALOG[slug]
             f = gh_fetch(vr.releases_url(p))
