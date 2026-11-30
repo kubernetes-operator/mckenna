@@ -200,6 +200,10 @@ async function main() {
   await waitFor(async () => (await text()).includes("주간 초안 생성"));
   await click("주간 초안 생성");
   check("주간 초안 생성(승인된 데이터)", await waitFor(async () => (await text()).includes("콘텐츠 블록") && (await text()).includes("토픽 제목을 입력하세요")));
+  await click("선택 블록 AI 재생성");
+  check("AI 초안 제안(시험 모드) 검증 통과", await waitFor(async () => (await text()).includes("검증 통과")));
+  await click("적용");
+  check("AI 제안 적용 → 저장 안 됨 표시", await waitFor(async () => (await text()).includes("저장 안 됨")));
   await fill("#tTitle", "E2E 주간 토픽 (FIXTURE)");
   await fill("#tSummary", "가".repeat(100));
   await click("초안 저장");

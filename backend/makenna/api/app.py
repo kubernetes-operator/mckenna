@@ -30,6 +30,7 @@ from ..security import advisories as sec
 from ..compat import kubespray as ksp
 from ..reports import studio as rs
 from .. import portal
+from ..ai import gateway as ai
 from .. import sources as srcs
 from ..mail import outbox as ob
 from ..mail import recipients as rc
@@ -152,6 +153,10 @@ class ReportSaveIn(BaseModel):
     base_revision_no: int = Field(ge=1)
     edits: dict
     note: str | None = Field(default=None, max_length=200)
+
+
+class AiSuggestIn(BaseModel):
+    block_key: str = Field(min_length=1, max_length=32, pattern=r"^[a-z_]+$")
 
 
 class RevisionIn(BaseModel):
@@ -698,6 +703,37 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         rev = rs.latest(s, rep)
         return HTMLResponse(rs.pb.render_issue_html(rs.issue_content(rev.snapshot_manifest, rep), br.current_revision(s)),
                             headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:"})
+
+    @app.get("/api/v1/admin/ai/status")
+    def ai_status(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        from ..db.models import AiExecution
+        recent = s.scalars(select(AiExecution).order_by(AiExecution.created_at.desc()).limit(10)).all()
+        return {**ai.config(), "prompt_version": ai.PROMPT_VERSION,
+                "recent": [{"task": r.task, "status": r.status, "provider": r.provider, "model": r.model,
+                            "created_at": r.created_at.isoformat(), "created_by": r.created_by,
+                            "tokens": [r.input_tokens, r.output_tokens]} for r in recent]}
+
+    @app.post("/api/v1/admin/reports/{rid}/ai-suggest")
+    def ai_suggest(rid: uuid.UUID, body: AiSuggestIn, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        """AI 초안 제안 for one block of the latest saved revision. A suggestion only - never applied here."""
+        from ..db.models import AiExecution
+        rep = _report(s, rid)
+        rev = rs.latest(s, rep)
+        block = next((b for b in rev.snapshot_manifest["blocks"] if b["key"] == body.block_key), None)
+        if block is None or block["type"] == "foot":
+            raise HTTPException(422, "이 블록은 AI 초안을 만들 수 없습니다")
+        task = "topic" if block["type"] == "topic" else "block_text"
+        res, ihash = ai.suggest(task, rev.snapshot_manifest, body.block_key)
+        ex = AiExecution(provider=res.provider, model=res.model or "unknown", prompt_version=ai.PROMPT_VERSION, task=task,
+                         report_id=rep.id, block_key=body.block_key, input_hash=ihash, output=res.output,
+                         status=res.status, problems=res.problems, input_tokens=res.input_tokens,
+                         output_tokens=res.output_tokens, request_id=res.request_id, created_by=p.subject)
+        s.add(ex)
+        s.flush()
+        audit(s, p, "ai.suggest", f"report:{rep.id}", {"block": body.block_key, "status": res.status, "provider": res.provider})
+        field = "topic" if task == "topic" else ("text" if block["type"] == "text" else "note")
+        return {"execution_id": str(ex.id), "status": res.status, "output": res.output, "problems": res.problems,
+                "provider": res.provider, "model": res.model, "apply_to": field, "revision_no": rev.revision_no}
 
     @app.get("/api/v1/admin/publications")
     def admin_publications(s: Session = Depends(db), p: Principal = Depends(require("editor"))):

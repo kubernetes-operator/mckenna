@@ -496,3 +496,23 @@ class CompatEntry(Base):  # 0008 — component version per Kubespray release (de
         CheckConstraint("relation in ('default','supported')", name="ck_compat_relation"),
         UniqueConstraint("release_id", "component", "relation", name="uq_compat_entry"),
     )
+
+
+class AiExecution(Base):  # 0010 — every AI call (or mock) is recorded; outputs are suggestions only
+    __tablename__ = "ai_executions"
+    id: Mapped[uuid.UUID] = _pk()
+    provider: Mapped[str] = mapped_column(String(16))  # mock / anthropic
+    model: Mapped[str] = mapped_column(String(64))
+    prompt_version: Mapped[str] = mapped_column(String(32))
+    task: Mapped[str] = mapped_column(String(32))  # topic / block_text
+    report_id: Mapped[uuid.UUID | None] = mapped_column(ForeignKey("reports.id"), nullable=True)
+    block_key: Mapped[str | None] = mapped_column(String(32), nullable=True)
+    input_hash: Mapped[str] = mapped_column(String(64))
+    output: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    status: Mapped[str] = mapped_column(String(16))  # ok / rejected / refused / error
+    problems: Mapped[list] = mapped_column(JSON, default=list)
+    input_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    output_tokens: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    created_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

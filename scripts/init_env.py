@@ -63,7 +63,8 @@ TEMPLATE: list[tuple[str, str, str]] = [
     ("# --- 기타", "", ""),
     ("MAKENNA_ALLOW_DESTRUCTIVE_DOWNGRADE", "false", "DB 다운그레이드 안전장치"),
     ("MAKENNA_CHROMIUM", "", "PDF 한 장 검사용 Chromium 경로(비우면 자동 탐색)"),
-    ("LLM_PROVIDER", "mock", ""),
+    ("LLM_PROVIDER", "mock", "mock(기본, AI 없음) | anthropic (docs/20)"),
+    ("LLM_MODEL", "claude-opus-5-5", "anthropic 사용 시 모델"),
     ("LLM_API_KEY", "", "사용자가 직접 입력"),
 ]
 

@@ -11,6 +11,8 @@ import { formatRunTime } from "@/lib/jobs";
 import { editsFrom, moveBlock, statusLabel, SUMMARY_MAX, SUMMARY_MIN, type Manifest, type ReportView } from "@/lib/reports";
 import type { AdvisoryRow } from "@/lib/security";
 
+interface Suggestion { status: string; output: Record<string, string> | null; problems: string[]; provider: string; model: string; apply_to: string; block: string }
+
 interface Item { id: string; kind: string; issue_key: string; title: string; revision_no: number; status: string; created_at: string | null }
 
 export default function ReportStudio() {
@@ -22,6 +24,27 @@ export default function ReportStudio() {
   const [advs, setAdvs] = useState<AdvisoryRow[] | null>(null);
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [toastNode, toast] = useToast();
+  const [sug, setSug] = useState<Suggestion | null>(null);
+  const [aiCfg, setAiCfg] = useState<{ provider: string; model: string; configured: boolean } | null>(null);
+  useEffect(() => { api<{ provider: string; model: string; configured: boolean }>("/api/v1/admin/ai/status").then(setAiCfg).catch(() => setAiCfg(null)); }, []);
+
+  async function aiSuggest() {
+    if (!rep) return;
+    setBusy(true);
+    setSug(null);
+    try {
+      const r = await api<Omit<Suggestion, "block">>(`/api/v1/admin/reports/${rep.id}/ai-suggest`, { method: "POST", body: JSON.stringify({ block_key: sel }) });
+      setSug({ ...r, block: sel });
+    } catch (e) { toast(errorText(e)); } finally { setBusy(false); }
+  }
+  function applySuggestion() {
+    if (!sug?.output || sug.status !== "ok") return;
+    const o = sug.output;
+    setWork((m) => m && { ...m, blocks: m.blocks.map((b) => (b.key !== sug.block ? b : sug.apply_to === "topic"
+      ? { ...b, title: o.title, summary: o.summary } : { ...b, [sug.apply_to]: o.text })) });
+    setSug(null);
+    toast("제안을 적용했습니다. 확인 후 '초안 저장'을 누르세요.");
+  }
 
   const loadList = useCallback(() => { api<{ items: Item[] }>("/api/v1/admin/reports").then((d) => setItems(d.items)).catch((e) => toast(errorText(e))); }, [toast]);
   useEffect(loadList, [loadList]);
@@ -145,7 +168,21 @@ export default function ReportStudio() {
                     {r.revision_no !== rep.revision_no ? <> <a href="#" onClick={(e) => { e.preventDefault(); call(`/api/v1/admin/reports/${rep.id}/restore`, "POST", { revision_no: r.revision_no }, `수정본 ${r.revision_no}을 복원했습니다`); }}>복원</a></> : null}</div>
                 ))}
               </div>
-              <div className="line muted">AI 초안·선택 블록 재생성은 5단계에서 추가됩니다.</div>
+              <div className="line">
+                <h3>AI 초안 제안</h3>
+                <div className="muted">{aiCfg ? (aiCfg.provider === "mock" ? "시험 모드(mock): AI 없이 사실로 만든 예시 문장" : `${aiCfg.model}${aiCfg.configured ? "" : " · API 키 미설정"}`) : "—"}</div>
+                <button disabled={busy || !block || block.type === "foot"} onClick={aiSuggest}>선택 블록 AI 재생성</button>
+                {dirty ? <div className="muted">저장된 수정본을 기준으로 제안합니다(먼저 저장 권장).</div> : null}
+                {sug ? (
+                  <div style={{ marginTop: 8 }}>
+                    <span className={`tag ${sug.status === "ok" ? "" : "urgent"}`}>{sug.status === "ok" ? "검증 통과" : sug.status === "rejected" ? "검증 실패" : sug.status === "refused" ? "거절됨" : "오류"}</span>
+                    {sug.output ? Object.entries(sug.output).map(([k, v]) => <p key={k} style={{ margin: "6px 0" }}><b>{k === "title" ? "제목" : k === "summary" ? "100자평" : "본문"}</b> {v}{k === "summary" ? <span className="muted"> ({v.length}자)</span> : null}</p>) : null}
+                    {sug.problems.map((p) => <div key={p} className="muted">· {p}</div>)}
+                    {sug.status === "ok" ? <button className="primary" style={{ width: "auto" }} onClick={applySuggestion}>적용</button> : null}
+                  </div>
+                ) : null}
+                <div className="muted">입력은 이 리포트의 승인된 사실뿐이며, 사실에 없는 버전·날짜·ID가 나오면 거부합니다. 제안은 적용 후 저장·승인을 거쳐야 발행됩니다.</div>
+              </div>
             </div>
           </div>
         </>
