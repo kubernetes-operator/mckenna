@@ -29,7 +29,7 @@ kubectl -n mckenna get pods                         # postgres-0, api-*, web-* R
 kubectl -n mckenna port-forward svc/web 3000:3000   # → 브라우저 http://localhost:3000/login
 ```
 - port-forward는 DNS·인증서 변경 없이 바로 확인하는 방법이다(쿠키 Secure 설정도 localhost에서는 동작).
-- `https://newsletter.studiobasa.com` 으로 열려면: ① DNS(Cloudflare)에 레코드 추가 ② `default/letsencrypt-issuer-public-cert`의 dnsNames에 호스트 추가. 둘 다 공용 설정 변경이라 담당자가 결정한다.
+- 공개 주소: **https://newsletter.studiobasa.com** (2026-11-30 사용자가 DNS 등록, 승인 후 공용 인증서 `default/letsencrypt-issuer-public-cert` dnsNames에 추가·재발급). 로그인 쿠키가 Secure라 http가 아닌 https로 접속한다.
 
 ## 업데이트
 코드 변경을 main에 머지 → `scripts/release_images.sh`(승인 후) → 태그 변경 커밋을 main에 머지 → Argo CD가 자동 반영.
@@ -37,3 +37,8 @@ kubectl -n mckenna port-forward svc/web 3000:3000   # → 브라우저 http://lo
 ## 되돌리기 / 삭제
 - 되돌리기: `deploy/k8s/kustomization.yaml`의 `newTag`를 이전 값으로 되돌려 main에 머지.
 - 삭제는 데이터(PVC) 삭제를 동반할 수 있으므로 승인 후 진행.
+
+## 배포 기록
+| 날짜 | 내용 |
+|---|---|
+| 2026-11-30 | 이미지 `registry.local.cloud:5000/mckenna/{api,web}:d20695944d45` 푸시, Argo CD Application `mckenna` 등록(승인). Secret·최초 관리자는 사용자가 생성. DB 마이그레이션 `0005_lifecycle_unpublish`까지 적용 확인. 도메인 newsletter.studiobasa.com, 공용 인증서에 호스트 추가(승인) 후 https 200 확인, 기존 도메인(test2·note·lyon·health) https 200 유지 확인 |
