@@ -24,6 +24,8 @@ from ..lifecycle import history as lh
 from ..lifecycle import manual as lm
 from ..lifecycle import official as lo
 from ..versions import releases as vr
+from .. import dashboard as dash
+from .. import sources as srcs
 from ..mail import outbox as ob
 from ..mail import recipients as rc
 from ..mail import sendmail_check as smc
@@ -125,6 +127,10 @@ class LifecycleApproveIn(BaseModel):
 class LifecycleUnpublishIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
     reason: str | None = Field(default=None, max_length=200)
+
+
+class SourceTestIn(BaseModel):
+    key: str = Field(min_length=3, max_length=80)
 
 
 class VersionIdsIn(BaseModel):
@@ -551,6 +557,25 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
               {"unpublished": res["unpublished"], "not_public": res["not_public"], "refused": res["refused"],
                "reason": (body.reason or "").strip()[:200] or None})
         return {k: len(v) for k, v in res.items()}
+
+    # ------------------------------------------------------------------ dashboard / sources
+    @app.get("/api/v1/admin/dashboard")
+    def admin_dashboard(s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        return dash.view(s, _today())
+
+    @app.get("/api/v1/admin/sources")
+    def admin_sources(s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        return {"items": srcs.view(s, app.state.lifecycle_sources)}
+
+    @app.post("/api/v1/admin/sources/test")
+    def test_source(body: SourceTestIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        """Connection test of a catalog source (fetch + parse, nothing stored). Only known keys."""
+        try:
+            res = srcs.test(body.key, eos_fetch=app.state.lifecycle_fetch, gh_fetch=app.state.versions_fetch)
+        except KeyError:
+            raise HTTPException(404, "unknown source")
+        audit(s, p, "source.test", f"source:{body.key}", {"ok": res["ok"]})
+        return res
 
     # ------------------------------------------------------------------ versions (Phase 2)
     @app.get("/api/v1/admin/versions")

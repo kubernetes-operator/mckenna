@@ -164,6 +164,12 @@
 - 테스트(실제 실행): `pytest -q` **233 passed, 15 skipped**(skip 15 = 실제 사이트 선택 테스트), 실제 GitHub 점검 11/11(선택 실행), `vitest` **36 passed**, E2E **33/33**.
 - 운영 미반영(배포 승인 대기). CronJob 명령 `makenna.collect` 변경도 배포 때 함께.
 
+### 출처 관리 · 대시보드 (2026-11-30, 브랜치 `feature/sources-dashboard`)
+- 관리자 출처 관리(`/admin/sources`): 수집기 카탈로그 기준 출처 목록(EOS·버전·직접 입력), 사용 여부, 마지막 성공·원본 hash·최근 실패, 공식 사이트 링크, `연결 테스트`(카탈로그 키만 허용 → 임의 URL 불가, 저장 안 함, 감사 로그).
+- 관리자 대시보드(`/admin/dashboard`): 추적 제품·최근 7일 신규 릴리스·승인 대기·90일 이내 EOS, 다가오는 EOS(180일, D-30/90/180 구분, 승인된 기록만), 확인 필요(승인 대기·수집 실패), 최근 수집.
+- API `GET /api/v1/admin/dashboard`, `GET /api/v1/admin/sources`, `POST /api/v1/admin/sources/test`.
+- 테스트(실제 실행): `pytest -q` **235 passed, 15 skipped**, `vitest` **36 passed**, E2E **35/35**.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
