@@ -128,6 +128,12 @@
 - 관리자 EOS 표: `선택`·`공개 상태` 열, `선택 승인`, `이 목록의 대기 항목 모두 승인`, `현재 공개: <날짜>` 표시. 공개 화면에는 승인 UI 없음.
 - 테스트(실제 실행): `pytest -q` **218 passed, 4 skipped, 1 warning**(승인 신규 4건, RHEL/Windows 파서 테스트 제거), `tsc` 통과, `vitest` **32 passed**, 브라우저 E2E **26/26**(승인 시나리오 5건 추가, 가상 값 사용). 실제 공식 사이트 점검(선택 실행) **3 passed**(Kubernetes·Ubuntu·Rocky).
 
+### 공개 취소 · 확인 방법 · 컨테이너 배포 준비 (2026-11-30, 브랜치 `feature/unpublish-deploy`)
+- 공개 취소: `POST /api/v1/admin/lifecycle/unpublish`(admin, 감사 로그 `lifecycle.unpublish`), DB 0005(`unpublished_at`, `unpublished_by`, 추가만). 키 단위로 숨겨 이전 승인 날짜가 다시 나오지 않음. 다시 승인하면 공개. 관리자 표 `선택 공개 취소`(확인 창), 상태 `공개 취소됨`.
+- 배포: `deploy/docker/api.Dockerfile`·`web.Dockerfile`(비root, healthcheck, 비밀값 미포함), `deploy/docker-compose/compose.app.yaml`(postgres → migrate → api → web, 웹만 127.0.0.1:3000 공개), `.dockerignore`, `scripts/init_env.py --docker`.
+- 확인: `scripts/verify.sh [--e2e] [--docker] [--live]`, `scripts/smoke_docker.py`. 문서 `docs/14-deploy.md`.
+- 테스트(실제 실행): `pytest -q` **222 passed, 4 skipped**(공개 취소 3건·init_env docker 1건 추가), `tsc` 통과, `vitest` **32 passed**, 브라우저 E2E **28/28**(공개 취소 2건 추가), 컨테이너 점검 `smoke_docker.py` **9/9**(빌드·기동·최초 관리자·로그인·변경 전 403·비밀번호 변경·변경 후 200, 임시 프로젝트 삭제까지).
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

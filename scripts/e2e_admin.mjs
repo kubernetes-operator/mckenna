@@ -136,6 +136,18 @@ async function main() {
   check("공개 EOS: 공식 원문 링크는 https만", await waitFor(async () => evaluate("(() => { const a = [...document.querySelectorAll('a.evidence')]; return a.length > 0 && a.every(x => x.href.startsWith('https://')); })()")));
   await shot("05-public-lifecycle");
 
+  // 6b. 공개 취소: select the row, unpublish (confirm dialog), public page no longer shows it
+  await goto("/admin/lifecycle");
+  await waitFor(async () => (await evaluate(rowText)).includes("공개 중"));
+  await evaluate(`(() => { const r = [...document.querySelectorAll("tbody tr")].find(r => r.textContent.includes("FIXTURE Maintenance support")); r.querySelector("input[type=checkbox]").click(); return true; })()`);
+  await sleep(200);
+  await evaluate(`(() => { const b = [...document.querySelectorAll("button")].find(x => x.textContent.trim().startsWith("선택 공개 취소")); if (!b || b.disabled) return false; b.click(); return true; })()`);
+  check("공개 취소 확인 창 후 공개 취소됨", await waitFor(async () => (await evaluate(rowText)).includes("공개 취소됨")), dialogs.at(-1) ?? "no dialog");
+  await goto("/lifecycle");
+  await waitFor(async () => (await text()).includes("추적 제품"));
+  await sleep(800);
+  check("공개 취소 후 공개 화면에서 사라짐", !(await text()).includes("FIXTURE Maintenance support"));
+
   // 7. logout
   await goto("/admin/dashboard");
   await waitFor(async () => (await text()).includes("로그아웃"));

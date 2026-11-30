@@ -105,3 +105,49 @@ def test_admin_only_and_audited(c):
         assert rec.approved_by == "admin-1" and rec.approved_at is not None
         a = s.scalars(select(AuditLog).where(AuditLog.action == "lifecycle.approve")).all()
         assert a[-1].meta["approved"] == [e["id"]]
+
+
+def unpublish(c, ids, who="admin"):
+    return c.post("/api/v1/admin/lifecycle/unpublish", headers=H[who], json={"ids": ids, "reason": "FIXTURE 확인 필요"})
+
+
+def test_unpublish_hides_key_and_reapprove_restores(c):
+    first = enter(c)
+    approve(c, [first["id"]])
+    second = enter(c, end_date="2099-08-31")
+    approve(c, [second["id"]])
+    r = unpublish(c, [second["id"]]).json()
+    assert r == {"unpublished": 1, "not_public": 0, "refused": 0}
+    # nothing older resurfaces: the key is gone from the public page, API and CSV
+    assert public(c)["items"] == []
+    assert "2099-0" not in c.get("/api/v1/public/lifecycle", params={"format": "csv"}).text
+    row = admin(c)["items"][0]
+    assert row["approval"] == "unpublished" and row["public"] is False
+    assert unpublish(c, [second["id"]]).json()["not_public"] == 1  # already hidden
+    assert approve(c, [second["id"]]).json()["approved"] == 1  # 다시 승인 = 다시 공개
+    assert [x["end_date"] for x in public(c)["items"]] == ["2099-08-31"]
+    assert admin(c)["items"][0]["approval"] == "approved"
+
+
+def test_unpublish_while_new_revision_pending(c):
+    first = enter(c)
+    approve(c, [first["id"]])
+    second = enter(c, end_date="2099-08-31")  # pending; older approved date is public
+    assert admin(c)["items"][0]["public"] is True
+    unpublish(c, [second["id"]])
+    assert public(c)["items"] == []
+    row = admin(c)["items"][0]
+    assert row["approval"] == "pending" and row["public"] is False and row["published_end_date"] is None
+
+
+def test_unpublish_admin_only_and_audited(c):
+    e = enter(c)
+    approve(c, [e["id"]])
+    assert unpublish(c, [e["id"]], who="editor").status_code == 403
+    assert unpublish(c, ["00000000-0000-0000-0000-000000000000"]).json()["refused"] == 1
+    unpublish(c, [e["id"]])
+    with Session(c.engine) as s:
+        rec = s.scalars(select(LifecycleRecord)).one()
+        assert rec.unpublished_by == "admin-1" and rec.approved_at is not None  # approval history kept
+        a = s.scalars(select(AuditLog).where(AuditLog.action == "lifecycle.unpublish")).all()[-1]
+        assert a.meta["unpublished"] == [e["id"]] and a.meta["reason"] == "FIXTURE 확인 필요"

@@ -74,5 +74,6 @@ RHEL · Windows Server: 자동 수집 코드 없음(접속 허용 호스트에�
 - 날짜가 바뀌어 새 기록이 생기면 다시 승인할 때까지 **이전에 승인한 날짜가 계속 공개**된다. 관리자 표에 `현재 공개: <날짜>`로 함께 보인다.
 - 같은 값을 다시 확인한 경우(최종 확인일만 갱신)는 다시 승인할 필요가 없다.
 - 최신이 아닌(대체된) 기록은 승인할 수 없다. 승인자·시각은 `approved_by`/`approved_at`에 남고(공개 API에는 노출 안 함), 감사 로그 `lifecycle.approve`.
-- DB: 마이그레이션 `0004_lifecycle_approval`(열 추가만). 기존 기록은 승인 대기로 시작한다.
-- API: `GET /api/v1/admin/lifecycle`(공개 API와 같은 필터 + 승인 상태, CSV 가능), `POST /api/v1/admin/lifecycle/approve` `{ids: [...]}`.
+- **공개 취소**(2026-11-30): 표에서 선택 → `선택 공개 취소`(확인 창). 그 제품·버전·단계는 공개 화면·API·CSV에서 사라지고, 이전에 승인한 날짜도 다시 나오지 않는다. 기록은 지우지 않으며 상태는 `공개 취소됨`. 다시 `승인`하면 최신 기록이 공개된다. 감사 로그 `lifecycle.unpublish`(사유 선택 입력 가능).
+- DB: 마이그레이션 `0004_lifecycle_approval`, `0005_lifecycle_unpublish`(열 추가만). 기존 기록은 승인 대기로 시작한다.
+- API: `GET /api/v1/admin/lifecycle`(공개 API와 같은 필터 + 승인 상태, CSV 가능), `POST /api/v1/admin/lifecycle/approve` `{ids: [...]}`, `POST /api/v1/admin/lifecycle/unpublish` `{ids: [...], reason?}`.

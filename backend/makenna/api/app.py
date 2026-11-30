@@ -121,6 +121,11 @@ class LifecycleApproveIn(BaseModel):
     ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
 
 
+class LifecycleUnpublishIn(BaseModel):
+    ids: list[uuid.UUID] = Field(min_length=1, max_length=1000)
+    reason: str | None = Field(default=None, max_length=200)
+
+
 class JobIn(BaseModel):
     type: Literal["lifecycle_backfill"]
     idempotency_key: str = Field(min_length=8, max_length=128)
@@ -507,6 +512,16 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         audit(s, p, "lifecycle.approve", "lifecycle:approve",
               {"approved": res["approved"], "refused": res["refused"]})
         return {k: len(v) for k, v in res.items()} | {"refused_ids": res["refused"]}
+
+    @app.post("/api/v1/admin/lifecycle/unpublish")
+    def unpublish_lifecycle(body: LifecycleUnpublishIn, s: Session = Depends(db),
+                            p: Principal = Depends(require("admin"))):
+        """공개 취소: the key disappears from the public page/API/CSV until approved again."""
+        res = lh.unpublish(s, body.ids, actor=p.subject)
+        audit(s, p, "lifecycle.unpublish", "lifecycle:unpublish",
+              {"unpublished": res["unpublished"], "not_public": res["not_public"], "refused": res["refused"],
+               "reason": (body.reason or "").strip()[:200] or None})
+        return {k: len(v) for k, v in res.items()}
 
     # ------------------------------------------------------------------ public
     @app.get("/api/v1/public/lifecycle")

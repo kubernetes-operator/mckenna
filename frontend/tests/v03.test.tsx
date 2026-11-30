@@ -87,7 +87,10 @@ describe("Lifecycle", () => {
     expect(html).toContain("공개 상태");
     expect(html).toContain("승인 대기");
     expect(html).toContain("현재 공개: 2099-05-31");
-    expect(html.match(/type="checkbox"/g)?.length).toBe(1);  // approved rows have no checkbox
+    expect(html.match(/type="checkbox"/g)?.length).toBe(2);  // any row can be selected (승인 / 공개 취소)
+    const off = renderToStaticMarkup(<LifecycleTable rows={[{ ...row, approval: "unpublished", public: false,
+      published_end_date: null, published_precision: null }]} approval={{ selected: new Set(), toggle: () => {} }} />);
+    expect(off).toContain("공개 취소됨");
   });
   it("admin scope uses the admin endpoint with the same filters; pending ids", () => {
     expect(lifecycleQuery({ status: "expired", q: "os" }, "csv", "admin")).toBe("/api/v1/admin/lifecycle?status=expired&q=os&format=csv");

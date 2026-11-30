@@ -9,6 +9,7 @@ Rules (docs/04, docs/08):
 - 5 years is the default *search* window, not a retention policy.
 - Publication needs approval (auto publish OFF): the public view shows, per key, the newest
   revision an admin approved. New revisions stay pending; the last approved one stays public.
+  공개 취소 (unpublish) hides the whole key until an admin approves the current revision again.
 """
 from __future__ import annotations
 
@@ -263,9 +264,10 @@ def _key_of(rec: LifecycleRecord) -> tuple:
 
 
 def published_records(session: Session) -> dict[tuple, LifecycleRecord]:
-    """Per lifecycle key, the newest approved revision (withdrawn ones hide the key)."""
+    """Per lifecycle key, the newest approved, not unpublished revision (withdrawn ones hide the key)."""
     latest: dict[tuple, LifecycleRecord] = {}
-    for rec in session.scalars(select(LifecycleRecord).where(LifecycleRecord.approved_at.is_not(None))):
+    for rec in session.scalars(select(LifecycleRecord).where(LifecycleRecord.approved_at.is_not(None),
+                                                             LifecycleRecord.unpublished_at.is_(None))):
         k, cur = _key_of(rec), latest.get(_key_of(rec))
         if cur is None or (rec.superseded_by_id is None, rec.recorded_at) > (cur.superseded_by_id is None, cur.recorded_at):
             latest[k] = rec
@@ -280,11 +282,43 @@ def approve(session: Session, ids: Iterable[uuid.UUID], *, actor: str, now: date
         rec = session.get(LifecycleRecord, rid)
         if rec is None or rec.superseded_by_id is not None or rec.withdrawn_at is not None:
             out["refused"].append(str(rid))
-        elif rec.approved_at is not None:
+        elif rec.approved_at is not None and rec.unpublished_at is None:
             out["already"].append(str(rid))
-        else:
+        else:  # pending, or re-publishing after 공개 취소
             rec.approved_at, rec.approved_by = now, actor
+            rec.unpublished_at = rec.unpublished_by = None
             out["approved"].append(str(rid))
+    session.flush()
+    return out
+
+
+def unpublish(session: Session, ids: Iterable[uuid.UUID], *, actor: str, now: datetime | None = None) -> dict:
+    """공개 취소: hide each record's key from the public view (all approved revisions of the key, so an
+    older approved date does not resurface). Nothing is deleted; re-approve to publish again."""
+    now = now or utcnow()
+    out = {"unpublished": [], "not_public": [], "refused": []}
+    done: set[tuple] = set()
+    for rid in dict.fromkeys(ids):
+        rec = session.get(LifecycleRecord, rid)
+        if rec is None:
+            out["refused"].append(str(rid))
+            continue
+        k = _key_of(rec)
+        if k in done:
+            out["unpublished"].append(str(rid))
+            continue
+        q = select(LifecycleRecord).where(
+            LifecycleRecord.product_id == rec.product_id, LifecycleRecord.branch == rec.branch,
+            LifecycleRecord.phase == rec.phase, LifecycleRecord.approved_at.is_not(None),
+            LifecycleRecord.unpublished_at.is_(None))
+        visible = [r for r in session.scalars(q) if _key_of(r) == k]
+        if not visible:
+            out["not_public"].append(str(rid))
+            continue
+        for r in visible:
+            r.unpublished_at, r.unpublished_by = now, actor
+        done.add(k)
+        out["unpublished"].append(str(rid))
     session.flush()
     return out
 
@@ -338,7 +372,8 @@ def search(session: Session, query: LifecycleQuery, *, today: date, years: int =
             pub = published.get(_key_of(rec))
             rows[-1].update({
                 "id": str(rec.id), "approved_at": rec.approved_at.isoformat() if rec.approved_at else None,
-                "approval": "approved" if rec.approved_at else "pending",
+                "approval": "unpublished" if rec.unpublished_at else "approved" if rec.approved_at else "pending",
+                "public": pub is not None,
                 "published_end_date": (pub.end_date.isoformat() if pub.end_date else None)
                 if pub is not None and pub.id != rec.id else None,
                 "published_precision": pub.precision if pub is not None and pub.id != rec.id else None,
