@@ -19,7 +19,7 @@ resources:
 images:
   - name: makenna-api
     newName: registry.local.cloud:5000/mckenna/api
-    newTag: "fe7a60c4e392"
+    newTag: "85573194f7b4"
   - name: makenna-web
     newName: registry.local.cloud:5000/mckenna/web
-    newTag: "fe7a60c4e392"
+    newTag: "85573194f7b4"
