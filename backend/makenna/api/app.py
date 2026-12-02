@@ -558,7 +558,9 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         try:
             adapters = app.state.lifecycle_adapters or lo.build_adapters(
                 s, app.state.lifecycle_sources, app.state.store, app.state.lifecycle_fetch, body.products)
-            run = lh.run_backfill(s, adapters=adapters, products=body.products, today=_today(),
+            # empty selection = the enabled official EOS sources (not every product in the catalog)
+            targets = body.products or ([] if app.state.lifecycle_adapters else app.state.lifecycle_sources)
+            run = lh.run_backfill(s, adapters=adapters, products=targets, today=_today(),
                                   mode=body.mode, triggered_by=p.subject, idempotency_key=body.idempotency_key,
                                   years=settings.eos_history_years, range_start=body.range_start,
                                   range_end=body.range_end)

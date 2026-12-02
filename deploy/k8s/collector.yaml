@@ -14,7 +14,7 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 1               # no retry loop against vendor sites
+      backoffLimit: 0               # no retry: a failed run is reported (작업 관리 / metrics), not repeated
       activeDeadlineSeconds: 600
       ttlSecondsAfterFinished: 604800
       template:

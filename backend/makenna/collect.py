@@ -55,7 +55,8 @@ def main() -> int:
                     results[job] = "skipped (MAKENNA_LIFECYCLE_SOURCES empty)"
                     continue
                 store = FileObjectStore(settings.object_dir) if settings.object_dir else InMemoryObjectStore()
-                run = run_backfill(s, adapters=lo.build_adapters(s, enabled, store), products=[], today=date.today(),
+                # EOS targets = the enabled official EOS sources only (products added by version tracking have none)
+                run = run_backfill(s, adapters=lo.build_adapters(s, enabled, store), products=enabled, today=date.today(),
                                    mode="incremental", triggered_by=a.triggered_by, idempotency_key=key,
                                    years=settings.eos_history_years)
                 results[job] = {"status": run.status, "added": run.records_added, "revised": run.records_revised}
