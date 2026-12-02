@@ -211,6 +211,11 @@
 - 발견: 12-01·12-02 06:00 정기 수집 Job이 "실패"로 표시되고 2번씩 실행됨. 원인 — 버전·보안·Kubespray는 성공, EOS는 공식 출처 3곳 모두 정상이었으나 "전체" 대상에 버전 추적용 제품 10개(EOS 출처 없음)가 포함돼 `partial` → 종료 코드 1 → Job 재시도(backoffLimit 1).
 - 수정(브랜치 `fix/eos-scope`): EOS 대상 = 켜진 EOS 공식 출처만(CLI·화면 공통), 수집 CronJob 재시도 없음(backoffLimit 0). 테스트 `pytest -q` **255 passed, 28 skipped**.
 
+### 운영 반영 faaf6c3b7b24 · 전체 단계 완료 확인 (2026-12-02, PR #41·#42, 승인 후)
+- 정기 수집 수정 반영, 실패 Job 2개(Pod 4개) 정리 → Argo CD **Synced/Healthy**.
+- 확인(실제 실행): 백업 1회 성공(DB dump 249KB + app data 72KB, 파일명 시각은 UTC), 통합 수집 1회 EOS·버전·보안·Kubespray **모두 succeeded**, `/metrics` 정상·공개 사이트에서는 404(비공개), 공개·관리자 화면 200.
+- 로드맵 1~7단계 전체 구현 완료. 남은 운영자 결정: 실제 MTA(메일)·`LLM_API_KEY`(실제 AI)·`GITHUB_TOKEN`(수집 한도)·Prometheus 알림 규칙.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
