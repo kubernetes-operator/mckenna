@@ -516,3 +516,16 @@ class AiExecution(Base):  # 0010 — every AI call (or mock) is recorded; output
     request_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
     created_by: Mapped[str] = mapped_column(String(64))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class Notification(Base):  # 0011 — in-app alerts for admins (new urgent advisories, failed collections, drafts)
+    __tablename__ = "notifications"
+    id: Mapped[uuid.UUID] = _pk()
+    kind: Mapped[str] = mapped_column(String(32))  # security_urgent / collection_failed / weekly_draft
+    level: Mapped[str] = mapped_column(String(8), default="info")  # urgent / warn / info
+    title: Mapped[str] = mapped_column(String(300))
+    link: Mapped[str | None] = mapped_column(String(200), nullable=True)  # in-app path only
+    dedupe_key: Mapped[str] = mapped_column(String(128), unique=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    read_by: Mapped[str | None] = mapped_column(String(64), nullable=True)

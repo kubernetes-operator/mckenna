@@ -216,6 +216,10 @@
 - 확인(실제 실행): 백업 1회 성공(DB dump 249KB + app data 72KB, 파일명 시각은 UTC), 통합 수집 1회 EOS·버전·보안·Kubespray **모두 succeeded**, `/metrics` 정상·공개 사이트에서는 404(비공개), 공개·관리자 화면 200.
 - 로드맵 1~7단계 전체 구현 완료. 남은 운영자 결정: 실제 MTA(메일)·`LLM_API_KEY`(실제 AI)·`GITHUB_TOKEN`(수집 한도)·Prometheus 알림 규칙.
 
+### 자동화 · 알림 (2026-12-02, 브랜치 `feature/automation-alerts`)
+- F01: CronJob `weekly-draft`(일 13:00 KST) 전체 수집 + 주간 초안 1회 생성(발행은 사람). F02: 신규·변경 P0/P1 권고·수집 실패·주간 초안을 대시보드 알림으로(중복 없음, DB 0011). 백업 파일명 KST.
+- 테스트(실제 실행): `pytest -q` **257 passed, 28 skipped**, `vitest` **42 passed**, E2E **50/50**.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

@@ -28,5 +28,10 @@ P0 = CISA KEV 등재(실제 악용) · P1 = Critical · P2 = High · P3 = Medium
 - 공개 `/security` (CSV), 관리자 보안 권고(필터: 우선순위·승인 대기·변경됨, 승인·공개 취소), 대시보드 "새 긴급 보안 권고(7일)".
 - `GET /api/v1/admin/security`, `POST /api/v1/admin/security/{approve,unpublish}`, `PUT /api/v1/admin/security/watch`, `GET /api/v1/public/security`, `POST /api/v1/admin/jobs {type: security_collect}`. DB 0007.
 
+## 긴급 알림 (F02, 2026-12-02)
+- 수집(정기·보안 감시·지금 수집)에서 **신규 또는 변경된 P0/P1** 권고가 나오면 관리자 대시보드 "알림"에 1건씩 표시(같은 내용은 중복 알림 없음). 링크를 누르면 보안 권고 화면이 그 권고로 검색된 상태로 열린다.
+- 보안 리포트 초안은 승인된 권고로만 만들 수 있으므로, 알림 → 권고 확인·승인 → 리포트 편집 `보안 리포트 생성` 순서.
+- 메일 알림은 실제 MTA 승인 후.
+
 ## 아직 없음
-- 신규 P0/P1 발생 시 메일 알림과 긴급 리포트 초안 자동 생성(5·6단계에서 연결). OS(Ubuntu/RHEL/Rocky/Windows) 보안 공지, NVD/OSV/EPSS 보완은 미수집 범위로 명시.
+- 메일 알림(실제 MTA 결정 후). OS(Ubuntu/RHEL/Rocky/Windows) 보안 공지, NVD/OSV/EPSS 보완은 미수집 범위로 명시.

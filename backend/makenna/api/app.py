@@ -31,6 +31,7 @@ from ..compat import kubespray as ksp
 from ..reports import studio as rs
 from .. import portal
 from .. import ops
+from .. import notify
 from ..ai import gateway as ai
 from .. import sources as srcs
 from ..mail import outbox as ob
@@ -541,6 +542,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
                                   trigger="manual", triggered_by=p.subject, idempotency_key=body.idempotency_key)
             except ValueError as exc:
                 bad(exc)
+            notify.from_security_run(s, run)
             audit(s, p, "job.security_collect", f"job:{run.id}", {"status": run.status})
             v = vr.run_view(run)
             return {"job_id": v["id"], "type": body.type, "status": v["status"], "added": v["added"],
@@ -624,6 +626,14 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     @app.get("/api/v1/admin/dashboard")
     def admin_dashboard(s: Session = Depends(db), p: Principal = Depends(require("admin"))):
         return dash.view(s, _today())
+
+    @app.get("/api/v1/admin/notifications")
+    def list_notifications(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        return {"items": notify.unread(s)}
+
+    @app.post("/api/v1/admin/notifications/read")
+    def read_notifications(body: VersionIdsIn, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        return {"read": notify.mark_read(s, body.ids, p.subject)}
 
     @app.get("/api/v1/admin/sources")
     def admin_sources(s: Session = Depends(db), p: Principal = Depends(require("admin"))):

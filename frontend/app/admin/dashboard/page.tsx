@@ -11,6 +11,7 @@ interface Dash {
   metrics: { tracked_products: number; new_releases_7d: number; pending_approval: number; eos_within_90d: number; security_pending: number; security_urgent_new: number };
   pending: { lifecycle: number; versions: number; security: number };
   security_watch: { enabled: boolean };
+  notifications: { id: string; kind: string; level: string; title: string; link: string | null; created_at: string }[];
   stale_jobs: { job: string; last_success: string | null; last_status: string | null }[];
   upcoming_eos: { product: string; branch: string; phase: string; end_date: string; precision: string; days_left: number; bucket: number; source_url: string | null }[];
   recent_runs: JobRun[];
@@ -21,13 +22,31 @@ interface Dash {
 export default function AdminDashboard() {
   const [d, setD] = useState<Dash | null>(null);
   const [error, setError] = useState<string | null>(null);
-  useEffect(() => { api<Dash>("/api/v1/admin/dashboard").then(setD).catch((e) => setError(errorText(e))); }, []);
+  const [reload, setReload] = useState(0);
+  useEffect(() => { api<Dash>("/api/v1/admin/dashboard").then(setD).catch((e) => setError(errorText(e))); }, [reload]);
+  async function markRead(ids: string[]) {
+    try { await api("/api/v1/admin/notifications/read", { method: "POST", body: JSON.stringify({ ids }) }); setReload((n) => n + 1); }
+    catch (e) { setError(errorText(e)); }
+  }
   const m = d?.metrics;
   const v = (n: number | undefined) => (n === undefined ? "—" : String(n));
   return (
     <AdminShell>
       <Heading title="대시보드" sub="승인 대기 · 다가오는 EOS · 최근 수집 상태" />
       {error ? <p className="muted">{error}</p> : null}
+      {d && d.notifications.length ? (
+        <div className="card" style={{ marginBottom: 18 }}>
+          <div className="row"><h2>알림</h2><button type="button" onClick={() => markRead(d.notifications.map((n) => n.id))}>모두 확인</button></div>
+          {d.notifications.map((n) => (
+            <div className="line" key={n.id}>
+              <span className={`tag ${n.level === "info" ? "" : "urgent"}`}>{n.level === "urgent" ? "긴급" : n.level === "warn" ? "확인 필요" : "안내"}</span>{" "}
+              {n.link && n.link.startsWith("/admin/") ? <Link href={n.link}>{n.title}</Link> : n.title}
+              <span className="muted"> · {formatRunTime(n.created_at)}</span>{" "}
+              <a href="#" onClick={(e) => { e.preventDefault(); markRead([n.id]); }}>확인</a>
+            </div>
+          ))}
+        </div>
+      ) : null}
       <div className="grid g4" style={{ marginBottom: 18 }}>
         <div className="card"><div className="muted">추적 제품</div><div className="metric">{v(m?.tracked_products)}</div><div className="muted">버전·EOS 수집 대상</div></div>
         <div className="card"><div className="muted">최근 7일 신규 릴리스</div><div className="metric">{v(m?.new_releases_7d)}</div><div className="muted">안정판</div></div>
