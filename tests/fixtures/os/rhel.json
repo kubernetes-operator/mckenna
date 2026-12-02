@@ -1,0 +1,1 @@
+[{"RHSA": "RHSA-2099:2001", "severity": "critical", "released_on": "2099-03-06T00:00:00Z", "CVEs": ["CVE-2099-3001"], "released_packages": ["kernel-0:5.14.0-1.el9_4.x86_64", "bash-0:4.2.46-1.el7_9.x86_64"]}, {"RHSA": "RHSA-2099:2002", "severity": "low", "released_on": "2099-03-06T00:00:00Z", "CVEs": [], "released_packages": ["openshift-thing-1.0-1.rhaos4.16.noarch"]}]

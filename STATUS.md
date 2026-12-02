@@ -223,6 +223,12 @@
 ### 운영 반영 7de33766fa8b (2026-12-02, PR #44·#45, 승인 후)
 - 주간 자동화·알림 반영: DB 0011, CronJob `weekly-draft`(일 13:00), 백업 TZ=Asia/Seoul. Argo CD Synced/Healthy, 대시보드 200, 알림 API 로그인 없으면 401. 주간 초안 생성은 첫 일요일(12-06 13:00)에 실제 동작(지금 실행하지 않음).
 
+### OS 보안(연장 포함) · 기술 뉴스 top 3 (2026-12-02, 브랜치 `feature/os-security-news`)
+- OS 보안 공지: Ubuntu USN(ESM/Pro 표시), Rocky errata, RHEL Security Data API(CC BY 4.0, 출처 표시) → 기존 보안 권고 흐름(우선순위·KEV·변경 추적·승인·알림)에 통합. Windows(MSRC)는 이용 조건 미확인으로 보류. RHEL 연장 스트림은 패키지 이름에 없으므로 버전만 표시(추측 제거).
+- 기술 뉴스: Hacker News 상위 3건(인프라 키워드) → 주간 초안 "토픽 참고" 블록. DB 0012.
+- 실제 출처 점검: Ubuntu 20·Rocky 20·RHEL 41건, 뉴스 상위 3건 정상(USN API 최대 20건 확인 후 반영).
+- 테스트(실제 실행): `pytest -q` **260 passed, 28 skipped**(+선택 실제 점검 4/4), `vitest` **43 passed**, E2E **50/50**.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.

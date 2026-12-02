@@ -10,6 +10,16 @@
 - Kubernetes 피드의 CVSS 문구는 형식이 제각각이라, "CVSS Rating" 부분에 **적힌 값만** 읽는다(점수로 심각도를 계산하지 않음). 없으면 미확인.
 - 초안(draft) 권고, 다른 저장소를 가리키는 링크, CVE 형식이 아닌 ID는 건너뛴다.
 
+## OS 보안 공지 (2026-12-02, 연장 지원 포함)
+| OS | 출처 (공식 API) | 이용 조건 | 연장 지원 |
+|---|---|---|---|
+| Ubuntu | `ubuntu.com/security/notices.json` (USN, 최신 20건/회 — API 최대값) | Canonical 약관(사용자 승인) | ESM/Ubuntu Pro 패키지(`~esm`)를 릴리스별로 "(Ubuntu Pro/ESM)" 표시 |
+| Rocky Linux | `apollo.build.resf.org/api/v3/advisories` (RLSA, 최신 20건/회) | RESF 공개 errata | 영향 메이저 버전 전체 |
+| RHEL | `access.redhat.com/hydra/rest/securitydata/csaf.json` (RHSA, 최신 50건/회) | **CC BY 4.0**(access.redhat.com/security/data), 공개 화면에 출처 표시 | 권고가 패키지를 내는 모든 버전(`el9_4` → RHEL 9.4, `el7_9` → RHEL 7.9). EUS/ELS 여부는 패키지 이름에 없으므로 표시하지 않음(추측 금지) |
+
+- Ubuntu USN에는 심각도 필드가 없어 KEV가 아니면 "미확인"으로 둔다(CVE별 우선순위 조회는 추후).
+- **Windows Server(MSRC CVRF API)는 수집하지 않음**: Microsoft가 프로그램 접근용 API로 안내하지만 데이터 이용 조건을 확인하지 못함 — 사용자 결정 대기.
+
 ## 우선순위 (docs/04)
 P0 = CISA KEV 등재(실제 악용) · P1 = Critical · P2 = High · P3 = Medium/Low · 미확인 = 심각도 미기재. CVSS만으로 정하지 않는다.
 

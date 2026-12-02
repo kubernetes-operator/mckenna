@@ -92,7 +92,7 @@ def test_edit_locks_facts_and_revisions(c):
     edit = {"title": "FIXTURE 주간", "blocks": [
         {"key": "topic", "title": "이번 주 토픽", "summary": SUMMARY, "cells": ["HACK"]},
         {"key": "components", "include": [False], "rows": [{"cells": ["x", "0.0.0"]}]}],
-        "order": ["topic", "security", "platform", "components", "lifecycle", "foot"]}
+        "order": ["topic", "security", "platform", "components", "lifecycle", "news", "foot"]}
     r = c.patch(f"/api/v1/admin/reports/{rid}/draft", headers=H["editor"], json={"base_revision_no": 1, "edits": edit})
     assert r.status_code == 200, r.text
     rep2 = r.json()

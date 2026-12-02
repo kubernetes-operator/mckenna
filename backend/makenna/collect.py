@@ -24,7 +24,7 @@ from .reports import studio as rs
 from .security import advisories as sec
 from .versions import releases as vr
 
-JOBS = ("eos", "versions", "security", "kubespray")
+JOBS = ("eos", "versions", "security", "kubespray", "news")
 
 
 def weekly_draft(session: Session, today: date) -> str:
@@ -79,6 +79,10 @@ def main() -> int:
                                    mode="incremental", triggered_by=a.triggered_by, idempotency_key=key,
                                    years=settings.eos_history_years)
                 results[job] = {"status": run.status, "added": run.records_added, "revised": run.records_revised}
+            elif job == "news":
+                from .news import hn
+                run = hn.collect(s, trigger=trigger, triggered_by=a.triggered_by, idempotency_key=key)
+                results[job] = {"status": run.status, "added": run.summary.get("added", 0)}
             elif job == "kubespray":
                 run = ksp.collect(s, trigger=trigger, triggered_by=a.triggered_by, idempotency_key=key)
                 results[job] = {"status": run.status, "added": run.summary.get("added", 0)}

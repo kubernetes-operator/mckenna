@@ -109,6 +109,7 @@ export function SecurityView({ admin = false, toast }: { admin?: boolean; toast?
         <p className="muted">우선순위: P0 = CISA KEV 등재(실제 악용), P1 = Critical, P2 = High, P3 = Medium/Low, 미확인 = 심각도 미기재. CVSS만으로 판단하지 않습니다.
           {admin ? " 공개 화면에는 승인 시점의 내용이 나오며, 이후 제조사가 권고를 수정하면 '변경됨'으로 표시됩니다." : " 고객 환경 영향은 별도 확인이 필요합니다."}</p>
         {error ? <p className="muted">{error}</p> : <SecurityTable rows={rows} admin={admin} selected={selected} toggle={toggle} />}
+        {rows.some((r) => r.issuer === "redhat") ? <p className="muted">출처: Red Hat security data © Red Hat, Inc., CC BY 4.0 (access.redhat.com/security/data)</p> : null}
       </div>
     </>
   );

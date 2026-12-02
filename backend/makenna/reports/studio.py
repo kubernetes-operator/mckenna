@@ -80,6 +80,9 @@ def build_weekly(session: Session, today: date) -> tuple[str, dict]:
         if left <= 180:
             eos_rows.append({"cells": [rec["product"], rec["branch"], rec["end_date"][:7] if rec.get("precision") == "month"
                                        else rec["end_date"], f"D-{left}"], "source_url": rec["source_url"], "include": True})
+    from ..news import hn
+    news_rows = [{"cells": [n.title, f"{n.points}점 · 댓글 {n.comments}"], "source_url": n.url or n.discussion_url,
+                  "include": True} for n in hn.top(session, start, end)]
     manifest = {
         "kind": "weekly", "issue_label": f"ISSUE {iso.year}-W{iso.week:02d}",
         "period": [start.date().isoformat(), (end - timedelta(days=1)).date().isoformat()],
@@ -94,6 +97,9 @@ def build_weekly(session: Session, today: date) -> tuple[str, dict]:
              "columns": ["우선순위", "권고", "제품", "내용"], "rows": sec_rows[:12]},
             {"key": "lifecycle", "type": "table", "heading": "05 / Lifecycle Watch", "note": "",
              "columns": ["제품", "버전", "지원 종료", "남은 기간"], "rows": eos_rows[:10]},
+            {"key": "news", "type": "table", "heading": "06 / 이번 주 기술 뉴스 (토픽 참고)",
+             "note": "커뮤니티 반응(Hacker News 점수) 상위 3건입니다. 사실 근거가 아닌 토픽 참고용입니다.",
+             "columns": ["제목", "반응"], "rows": news_rows, "link_label": "원문"},
             {"key": "foot", "type": "foot"},
         ],
     }
@@ -283,8 +289,9 @@ def render_body(manifest: dict) -> tuple[str, str, str]:
                 md.append("_해당 기간에 승인된 항목이 없습니다._")
                 continue
             head = "".join(f"<th>{escape(c)}</th>" for c in [*b["columns"], "출처"])
-            body = "".join("<tr>" + "".join(f"<td>{escape(str(c))}</td>" for c in r["cells"]) + f"<td>{_link(r.get('source_url'))}</td></tr>"
-                           for r in rows)
+            label = b.get("link_label") or "공식 출처"
+            body = "".join("<tr>" + "".join(f"<td>{escape(str(c))}</td>" for c in r["cells"])
+                           + f"<td>{_link(r.get('source_url'), label)}</td></tr>" for r in rows)
             h.append(f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>")
             md.append("| " + " | ".join([*b["columns"], "출처"]) + " |")
             md.append("|" + "---|" * (len(b["columns"]) + 1))
@@ -298,9 +305,9 @@ def _https(u) -> str | None:
     return u if isinstance(u, str) and u.startswith("https://") else None
 
 
-def _link(u) -> str:
+def _link(u, label: str = "공식 출처") -> str:
     u = _https(u)
-    return f'<a href="{escape(u, quote=True)}" target="_blank" rel="noopener noreferrer">공식 출처</a>' if u else "—"
+    return f'<a href="{escape(u, quote=True)}" target="_blank" rel="noopener noreferrer">{escape(label)}</a>' if u else "—"
 
 
 def _md(s: str) -> str:
