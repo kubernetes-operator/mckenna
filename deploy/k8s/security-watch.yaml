@@ -12,7 +12,7 @@ spec:
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
-      backoffLimit: 1               # no retry loop against vendor sites
+      backoffLimit: 0               # no retry: the next 15-minute tick runs anyway
       activeDeadlineSeconds: 600
       ttlSecondsAfterFinished: 3600
       template:

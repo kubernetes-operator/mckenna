@@ -190,3 +190,14 @@ def test_jobs_list_admin_only_and_schedule_label(tmp_path, monkeypatch):
     assert c.get("/api/v1/admin/jobs", headers={"Authorization": "Bearer t-ed"}).status_code == 403
     r = c.get("/api/v1/admin/jobs", headers=ADMIN).json()
     assert r["schedule"] == "매일 06:00 (KST)" and r["runs"] == [] and r["last_scheduled"] is None
+
+
+def test_empty_selection_targets_eos_sources_only(api):
+    """Products added by version tracking (no EOS source) must not turn a good EOS run into 'partial'."""
+    c, engine, calls, app = api
+    with Session(engine) as s:
+        s.add(Product(slug="cilium", name="Cilium", category="cni", enabled=True))
+        s.commit()
+    r = job(c, "official-0099")
+    assert r["status"] == "succeeded", r["gaps"]
+    assert "cilium" not in r["coverage"] and not any(g.get("product") == "cilium" for g in r["gaps"])
