@@ -158,3 +158,23 @@ def test_live_security_sources(src):
         assert len(sa.parse_kev(sa.fetch_kev(sa.KEV_URL))) > 100
     else:
         sa.parse_ghsa(vr.fetch_github(sa.ghsa_url(src)), src)  # may be empty for some projects
+
+
+def test_urgent_advisories_raise_one_alert_each(env):
+    c, engine, feeds = env
+    collect(c, "sec-000010")
+    items = c.get("/api/v1/admin/notifications", headers=H["admin"]).json()["items"]
+    urgent = [x for x in items if x["kind"] == "security_urgent"]
+    assert {x["title"].split()[0] for x in urgent} == {"P0", "P1"} and len(urgent) == 2  # GHSA (KEV) + CVE-2099-0001
+    assert all(x["link"].startswith("/admin/security?q=") for x in urgent)
+    collect(c, "sec-000011")  # same content again -> no duplicate alerts
+    assert len([x for x in c.get("/api/v1/admin/notifications", headers=H["admin"]).json()["items"]
+                if x["kind"] == "security_urgent"]) == 2
+    feeds.ghsa_sev = "critical"  # revision of an urgent advisory -> new alert
+    collect(c, "sec-000012")
+    items = c.get("/api/v1/admin/notifications", headers=H["admin"]).json()["items"]
+    assert any("변경" in x["title"] for x in items)
+    r = c.post("/api/v1/admin/notifications/read", headers=H["admin"], json={"ids": [x["id"] for x in items]})
+    assert r.json()["read"] == len(items)
+    assert c.get("/api/v1/admin/notifications", headers=H["admin"]).json()["items"] == []
+    assert c.get("/api/v1/admin/dashboard", headers=H["admin"]).json()["notifications"] == []

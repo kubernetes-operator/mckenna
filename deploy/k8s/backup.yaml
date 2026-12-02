@@ -32,6 +32,7 @@ spec:
             - name: backup
               image: postgres:17-alpine
               env:
+                - {name: TZ, value: Asia/Seoul}  # backup file names in KST
                 - {name: PGHOST, value: postgres}
                 - {name: PGUSER, value: makenna}
                 - {name: PGDATABASE, value: makenna}

@@ -8,7 +8,7 @@ from sqlalchemy.orm import Session
 
 from .db.models import JobRun, LifecycleRecord, Product, ProductVersion
 from .lifecycle import history as lh
-from . import ops
+from . import notify, ops
 from .compat import kubespray as ksp
 from .security import advisories as sec
 from .versions import releases as vr
@@ -57,4 +57,5 @@ def view(session: Session, today: date) -> dict:
         "security": sec.summary(session, datetime.now(timezone.utc) - timedelta(days=7)),
         "security_watch": sec.watch_state(session),
         "stale_jobs": ops.stale(session),
+        "notifications": notify.unread(session),
     }

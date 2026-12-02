@@ -186,3 +186,17 @@ def test_public_home_uses_published_data_only(c):
     c.post(f"/api/v1/admin/reports/{rid}/approve", headers=H["pub"], json={"revision_no": 2})
     c.post(f"/api/v1/admin/reports/{rid}/publish", headers=H["pub"], json={"revision_no": 2})
     assert c.get("/api/v1/public/home").json()["latest_issue"]["slug"] == "weekly-2099-w11"
+
+
+def test_weekly_draft_automation_is_idempotent(c):
+    from makenna.collect import weekly_draft
+    from makenna.db.models import Notification, Report
+    with Session(c.engine) as s:
+        assert weekly_draft(s, TODAY) == "weekly-2099-w11"
+        assert weekly_draft(s, TODAY) == "exists"
+        s.commit()
+        assert len(s.scalars(select(Report)).all()) == 1
+        n = s.scalars(select(Notification)).one()
+        assert n.kind == "weekly_draft" and n.link == "/admin/report-studio"
+    rep = c.get("/api/v1/admin/reports", headers=H["editor"]).json()["items"][0]
+    assert rep["status"] == "draft" and c.get("/api/v1/public/reports").json()["items"] == []  # never auto-published

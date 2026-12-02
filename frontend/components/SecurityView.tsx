@@ -48,6 +48,10 @@ interface Summary { total: number; pending: number; changed: number; new_urgent:
 export function SecurityView({ admin = false, toast }: { admin?: boolean; toast?: (m: string) => void }) {
   const [priority, setPriority] = useState("");
   const [q, setQ] = useState("");
+  useEffect(() => {  // ?q= from a dashboard alert link (after hydration, so server and client markup match)
+    const v = new URLSearchParams(window.location.search).get("q");
+    if (v) setQ(v.slice(0, 64));
+  }, []);
   const [state, setState] = useState("all");
   const [rows, setRows] = useState<AdvisoryRow[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);

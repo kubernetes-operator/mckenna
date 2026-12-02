@@ -18,17 +18,36 @@ from .branding import FileObjectStore, InMemoryObjectStore
 from .config import Settings
 from .lifecycle import official as lo
 from .lifecycle.history import run_backfill
+from . import notify
 from .compat import kubespray as ksp
+from .reports import studio as rs
 from .security import advisories as sec
 from .versions import releases as vr
 
 JOBS = ("eos", "versions", "security", "kubespray")
 
 
+def weekly_draft(session: Session, today: date) -> str:
+    """Create this ISO week's weekly draft once (idempotent). Facts = approved data only; a person edits,
+    approves and publishes it (auto publish stays OFF)."""
+    from sqlalchemy import select
+    from .db.models import Report
+    iso = today.isocalendar()
+    key = f"weekly-{iso.year}-w{iso.week:02d}"
+    if session.scalar(select(Report).where(Report.issue_key == key)) is not None:
+        return "exists"
+    rep = rs.create(session, "weekly", actor="scheduler", today=today)
+    notify.add(session, kind="weekly_draft", level="info", title=f"{key} 주간 초안이 만들어졌습니다 — 토픽·100자평 작성 후 승인·발행",
+               link="/admin/report-studio", dedupe_key=f"weekly:{key}")
+    return rep.issue_key
+
+
 def main() -> int:
     ap = argparse.ArgumentParser(prog="python -m makenna.collect")
     ap.add_argument("--jobs", default=",".join(JOBS), help="comma list of: " + ", ".join(JOBS))
     ap.add_argument("--triggered-by", default="cli", choices=("cli", lo.SCHEDULER))
+    ap.add_argument("--weekly-draft", action="store_true",
+                    help="F01: after collecting, create this week's weekly draft (draft only; never published automatically)")
     ap.add_argument("--watch", action="store_true",
                     help="security watch tick (15-min CronJob): run only when 보안 감시 is ON in 작업 관리")
     a = ap.parse_args()
@@ -70,8 +89,15 @@ def main() -> int:
             else:
                 run = vr.collect(s, trigger=trigger, triggered_by=a.triggered_by, idempotency_key=key)
                 results[job] = {"status": run.status, "added": run.summary.get("added", 0)}
+            if job == "security":
+                notify.from_security_run(s, run)  # F02: new / escalated P0-P1 -> dashboard alert
+            notify.from_failed_run(s, job, run.status, key)
             s.commit()
             ok = ok and run.status == "succeeded"
+    if a.weekly_draft:
+        with Session(engine) as s:
+            results["weekly_draft"] = weekly_draft(s, date.today())
+            s.commit()
     print(json.dumps(results, ensure_ascii=False))
     return 0 if ok else 1
 

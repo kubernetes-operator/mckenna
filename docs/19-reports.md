@@ -17,3 +17,7 @@
 
 ## API
 `GET/POST /api/v1/admin/reports`, `GET /api/v1/admin/reports/{id}`, `PATCH .../{id}/draft`, `POST .../{id}/{restore,approve,publish}`, `GET .../{id}/preview.html`, `GET /api/v1/admin/publications`, `POST /api/v1/admin/publications/{id}/withdraw`. DB 0009.
+
+## 주간 자동화 (F01, 2026-12-02)
+- CronJob `weekly-draft` 매주 일요일 13:00 KST: 전체 수집(EOS·버전·보안·Kubespray) 후 그 주의 주간 초안을 1회 생성(이미 있으면 건너뜀). 대시보드에 "주간 초안이 만들어졌습니다" 알림.
+- 초안만 만든다. 토픽·100자평(또는 AI 제안) 작성 → 승인 → 발행은 사람이 한다(자동 발행 OFF). 18:00 발행 후보 시각은 운영 절차로 둔다.
