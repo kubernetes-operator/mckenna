@@ -229,6 +229,10 @@
 - 실제 출처 점검: Ubuntu 20·Rocky 20·RHEL 41건, 뉴스 상위 3건 정상(USN API 최대 20건 확인 후 반영).
 - 테스트(실제 실행): `pytest -q` **260 passed, 28 skipped**(+선택 실제 점검 4/4), `vitest` **43 passed**, E2E **50/50**.
 
+### 운영 반영 63c644619a2c (2026-12-02, PR #47·#48, 승인 후)
+- OS 보안·기술 뉴스 반영, DB 0012. 확인(실제 실행): 보안+뉴스 수집 1회 — OS 권고 81건 추가(RHEL P1 3·P2 33·P3 5, Rocky P2 20, Ubuntu 미확인 20), 뉴스 17건(상위 3건 정상), 신규 RHEL Critical 3건 긴급 알림 생성. Argo CD Synced/Healthy.
+- 사용자 결정: Windows 보안(MSRC)은 법무 확인 후 결정(현재 미수집).
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
