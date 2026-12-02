@@ -32,6 +32,7 @@ from ..reports import studio as rs
 from .. import portal
 from .. import ops
 from .. import notify
+from ..news import hn
 from ..ai import gateway as ai
 from .. import sources as srcs
 from ..mail import outbox as ob
@@ -174,7 +175,7 @@ class VersionIdsIn(BaseModel):
 
 
 class JobIn(BaseModel):
-    type: Literal["lifecycle_backfill", "versions_collect", "security_collect", "kubespray_collect"]
+    type: Literal["lifecycle_backfill", "versions_collect", "security_collect", "kubespray_collect", "news_collect"]
     idempotency_key: str = Field(min_length=8, max_length=128)
     mode: Literal["initial", "incremental", "manual"] = "manual"
     products: list[str] = []
@@ -203,6 +204,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     app.state.lifecycle_sources = lo.parse_enabled(settings.lifecycle_sources)  # fail fast on typos
     app.state.lifecycle_fetch = lo.fetch_official
     app.state.versions_fetch = vr.fetch_github
+    app.state.news_fetch = hn.fetch
     app.state.kubespray_fetch = {"api": vr.fetch_github, "raw": ksp.fetch_raw}
     app.state.security_fetch = {"k8s": lo.fetch_official, "gh": vr.fetch_github, "kev": sec.fetch_kev}
     app.state.settings = settings
@@ -521,12 +523,21 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
                          {"type": "security_collect", "label": "보안 권고 (공식 권고·CISA KEV)",
                           "targets": ["kubernetes", *sec.GHSA_PROJECTS]},
                          {"type": "kubespray_collect", "label": "Kubespray 호환성 (태그별 기본값)",
-                          "targets": [f"최근 {ksp.TAGS_SHOWN}개 릴리스"]}],
+                          "targets": [f"최근 {ksp.TAGS_SHOWN}개 릴리스"]},
+                         {"type": "news_collect", "label": "기술 뉴스 (Hacker News 상위, 토픽 참고)",
+                          "targets": ["hacker-news"]}],
                 "security_watch": sec.watch_state(s),
                 "last_scheduled": last_sched, "runs": runs}
 
     @app.post("/api/v1/admin/jobs", status_code=202)
     def create_job(body: JobIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):
+        if body.type == "news_collect":
+            run = hn.collect(s, fetch_=app.state.news_fetch, trigger="manual", triggered_by=p.subject,
+                             idempotency_key=body.idempotency_key)
+            audit(s, p, "job.news_collect", f"job:{run.id}", {"status": run.status})
+            v = vr.run_view(run)
+            return {"job_id": v["id"], "type": body.type, "status": v["status"], "added": v["added"],
+                    "revised": 0, "unchanged": v["unchanged"], "products": v["products"]}
         if body.type == "kubespray_collect":
             fx = app.state.kubespray_fetch
             run = ksp.collect(s, fetch_api=fx["api"], fetch=fx["raw"], trigger="manual", triggered_by=p.subject,

@@ -224,25 +224,37 @@ def _norm(v):
 
 def collect(session: Session, *, fetch_k8s: Callable = lo.fetch_official, fetch_gh: Callable = vr.fetch_github,
             fetch_kev_: Callable = fetch_kev, projects: Iterable[str] = (), trigger: str = "manual",
-            triggered_by: str, idempotency_key: str) -> JobRun:
+            triggered_by: str, idempotency_key: str, fetch_os: dict | None = None) -> JobRun:
     existing = session.scalar(select(JobRun).where(JobRun.idempotency_key == idempotency_key))
     if existing is not None:
         return existing
-    selected = list(projects) or ["kubernetes", *GHSA_PROJECTS]
-    bad = [p for p in selected if p not in vr.CATALOG]
+    from . import os_sources as oss
+    selected = list(projects) or ["kubernetes", *GHSA_PROJECTS, *oss.OS_SOURCES]
+    bad = [p for p in selected if p not in vr.CATALOG and p not in oss.OS_SOURCES]
     if bad:
         raise ValueError(f"unknown project(s): {', '.join(bad)}")
     run = JobRun(job_type="security", trigger=trigger, triggered_by=triggered_by[:64],
                  idempotency_key=idempotency_key, status="running", summary={})
     session.add(run)
     session.flush()
-    prods = vr.ensure_products(session, selected)
+    prods = vr.ensure_products(session, [p for p in selected if p in vr.CATALOG])
+    os_sel = [p for p in selected if p in oss.OS_SOURCES]
+    lo.ensure_products(session, os_sel)
+    prods.update({p: session.scalar(select(Product).where(Product.slug == p)) for p in os_sel})
     from concurrent.futures import ThreadPoolExecutor
 
-    urls = {p: (K8S_FEED if p == "kubernetes" else ghsa_url(p)) for p in selected}
+    fetch_os = fetch_os or {}
+    urls = {p: (K8S_FEED if p == "kubernetes" else oss.URLS[p] if p in oss.OS_SOURCES else ghsa_url(p)) for p in selected}
+
+    def fetcher(p):
+        if p == "kubernetes":
+            return fetch_k8s
+        if p in oss.OS_SOURCES:
+            return fetch_os.get(p) or oss.fetch(p)
+        return fetch_gh
     with ThreadPoolExecutor(max_workers=6) as pool:
         kev_f = pool.submit(fetch_kev_, KEV_URL)
-        futs = {p: pool.submit(fetch_k8s if p == "kubernetes" else fetch_gh, u) for p, u in urls.items()}
+        futs = {p: pool.submit(fetcher(p), u) for p, u in urls.items()}
     per: dict[str, dict] = {}
     try:
         kf = kev_f.result()
@@ -256,7 +268,8 @@ def collect(session: Session, *, fetch_k8s: Callable = lo.fetch_official, fetch_
     for p in selected:
         try:
             f = futs[p].result()
-            items = parse_k8s_feed(f) if p == "kubernetes" else parse_ghsa(f, p)
+            items = (parse_k8s_feed(f) if p == "kubernetes" else oss.PARSERS[p](f) if p in oss.OS_SOURCES
+                     else parse_ghsa(f, p))
             snap = _snapshot(session, urls[p], f, prods[p].id)
             per[p] = {"ok": True, **upsert(session, items, kev, snap, prods, now)}
         except (lo.SourceError, ValueError) as exc:

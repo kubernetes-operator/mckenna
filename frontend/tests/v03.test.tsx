@@ -270,3 +270,15 @@ describe("Report Studio (Phase 6)", () => {
     expect(html).toContain("TECH WEEKLY");
   });
 });
+
+describe("news block + Red Hat attribution", () => {
+  it("news rows link with their own label", async () => {
+    const { Paper } = await import("@/components/Paper");
+    const m = { kind: "weekly" as const, issue_label: "I", title: "T", blocks: [
+      { key: "news", type: "table" as const, heading: "06 / 이번 주 기술 뉴스 (토픽 참고)", columns: ["제목", "반응"], link_label: "원문",
+        rows: [{ cells: ["FIXTURE", "900점"], source_url: "https://example.test/a", include: true }] }, { key: "foot", type: "foot" as const }] };
+    const html = renderToStaticMarkup(<Paper m={m} />);
+    expect(html).toContain(">원문<");
+    expect(html).not.toContain(">공식 출처<");
+  });
+});

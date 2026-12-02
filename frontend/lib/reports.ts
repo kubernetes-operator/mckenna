@@ -3,6 +3,7 @@ export interface Row { cells: string[]; source_url: string | null; include: bool
 export interface Block {
   key: string; type: "topic" | "table" | "text" | "foot"; heading?: string;
   title?: string; summary?: string; badge?: string; text?: string; note?: string; columns?: string[]; rows?: Row[];
+  link_label?: string;
 }
 export interface Manifest { kind: "weekly" | "security"; issue_label: string; title: string; period?: [string, string]; generated_at?: string; blocks: Block[] }
 export interface Revision { revision_no: number; status: string; author: string; note: string | null; created_at: string | null; approved_by: string | null }

@@ -67,7 +67,7 @@ def facts_for(manifest: dict, block_key: str) -> dict:
     """Only included rows of the report (approved data) - the whole and only evidence for the AI."""
     blocks = []
     for b in manifest["blocks"]:
-        if b["type"] == "table":
+        if b["type"] == "table" and b["key"] != "news":  # news = topic hints, not facts
             blocks.append({"heading": b["heading"], "columns": b["columns"],
                            "rows": [r["cells"] for r in b["rows"] if r.get("include")]})
     target = next((b for b in manifest["blocks"] if b["key"] == block_key), None)

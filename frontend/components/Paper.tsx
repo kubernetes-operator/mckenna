@@ -29,7 +29,7 @@ export function Paper({ m, companyName, highlight }: { m: Manifest; companyName?
                     <tbody>{(b.rows ?? []).filter((r) => r.include).map((r, i) => {
                       const href = safeEvidenceUrl(r.source_url);
                       return <tr key={i}>{r.cells.map((c, j) => <td key={j}>{c}</td>)}
-                        <td>{href ? <a className="evidence" href={href} target="_blank" rel="noopener noreferrer">공식 출처</a> : "—"}</td></tr>;
+                        <td>{href ? <a className="evidence" href={href} target="_blank" rel="noopener noreferrer">{b.link_label ?? "공식 출처"}</a> : "—"}</td></tr>;
                     })}</tbody>
                   </table>
                 ) : <p className="muted">해당 기간에 승인된 항목이 없습니다.</p>}

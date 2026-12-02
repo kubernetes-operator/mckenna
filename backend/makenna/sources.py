@@ -57,6 +57,15 @@ def catalog(enabled_eos: list[str]) -> list[CatalogSource]:
         p = vr.CATALOG[slug]
         out.append(CatalogSource(f"security:{slug}", "security", slug, f"{p.name} 보안 권고", "security", "GitHub API",
                                  sec.ghsa_url(slug), f"https://github.com/{p.repo}/security/advisories", "GitHub API terms"))
+    from .security import os_sources as oss
+    for slug, name in (("ubuntu", "Ubuntu 보안 공지 (USN, ESM 포함)"), ("rocky", "Rocky Linux errata (RLSA)"),
+                       ("rhel", "RHEL 보안 권고 (RHSA, Security Data API)")):
+        page = {"ubuntu": "https://ubuntu.com/security/notices", "rocky": "https://errata.rockylinux.org/",
+                "rhel": "https://access.redhat.com/security/data"}[slug]
+        terms = {"ubuntu": "Canonical terms (사용자 승인)", "rocky": "RESF errata (공개)", "rhel": "CC BY 4.0"}[slug]
+        out.append(CatalogSource(f"security:{slug}", "security", slug, name, "security", "JSON API", oss.URLS[slug], page, terms))
+    out.append(CatalogSource("news:hacker-news", "news", "hacker-news", "기술 뉴스 (Hacker News, 토픽 참고)", "news", "JSON API",
+                             "https://hn.algolia.com/api/v1/search", "https://news.ycombinator.com/", "토픽 발굴용(사실 근거 아님)"))
     out.append(CatalogSource("security:cisa-kev", "security", "cisa-kev", "CISA KEV (실제 악용 취약점)", "security", "JSON",
                              sec.KEV_URL, "https://www.cisa.gov/known-exploited-vulnerabilities-catalog",
                              "U.S. Government work (public domain)"))
@@ -97,7 +106,7 @@ def view(session: Session, enabled_eos: list[str]) -> list[dict]:
         if src is not None:
             snap = session.scalar(select(SourceSnapshot).where(SourceSnapshot.source_id == src.id)
                                   .order_by(SourceSnapshot.retrieved_at.desc()).limit(1))
-        enabled = (c.job == "eos" and c.product in enabled_eos) or c.job in ("versions", "security", "kubespray")
+        enabled = (c.job == "eos" and c.product in enabled_eos) or c.job in ("versions", "security", "kubespray", "news")
         rows.append({
             "key": c.key, "job": c.job, "product": c.product, "name": c.name, "kind": c.kind, "method": c.method,
             "page": c.page, "terms": c.terms, "enabled": enabled if c.job != "manual" else False,
@@ -105,7 +114,7 @@ def view(session: Session, enabled_eos: list[str]) -> list[dict]:
             "last_snapshot": {"retrieved_at": snap.retrieved_at.isoformat(), "sha256": snap.hash,
                               "http_status": snap.http_status} if snap is not None else None,
             "last_error": fails.get(c.key),
-            "testable": c.job in ("eos", "versions", "security"),
+            "testable": c.job in ("eos", "versions", "security", "news"),
         })
     return rows
 
@@ -126,6 +135,15 @@ def test(key: str, *, eos_fetch: Callable = lo.fetch_official, gh_fetch: Callabl
         elif job == "security" and slug == "kubernetes":
             f = eos_fetch(sec.K8S_FEED)
             n = len(sec.parse_k8s_feed(f))
+        elif job == "security" and slug in ("ubuntu", "rocky", "rhel"):
+            from .security import os_sources as oss
+            f = oss.fetch(slug)(oss.URLS[slug])
+            n = len(oss.PARSERS[slug](f))
+        elif job == "news":
+            from .news import hn
+            from datetime import datetime, timezone
+            f = hn.fetch(hn.search_url(datetime.now(timezone.utc)))
+            n = len(hn.parse(f))
         elif job == "security" and slug == "cisa-kev":
             f = kev_fetch(sec.KEV_URL)
             n = len(sec.parse_kev(f))

@@ -109,7 +109,7 @@ def test_rerun_is_idempotent_and_partial_failure(api):
         etcd = s.scalars(select(ProductVersion)).all()
         assert len({(v.normalized_version, v.channel) for v in etcd}) == len(etcd)
     jobs = c.get("/api/v1/admin/jobs", headers=H["admin"]).json()
-    assert {j["type"] for j in jobs["jobs"]} == {"lifecycle_backfill", "versions_collect", "security_collect", "kubespray_collect"}
+    assert {j["type"] for j in jobs["jobs"]} == {"lifecycle_backfill", "versions_collect", "security_collect", "kubespray_collect", "news_collect"}
     assert jobs["runs"][0]["job"] == "versions" and jobs["runs"][0]["status"] == "partial"
 
 

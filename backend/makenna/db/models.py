@@ -529,3 +529,18 @@ class Notification(Base):  # 0011 — in-app alerts for admins (new urgent advis
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     read_by: Mapped[str | None] = mapped_column(String(64), nullable=True)
+
+
+class NewsItem(Base):  # 0012 — tech news for topic discovery only (never a fact source)
+    __tablename__ = "news_items"
+    id: Mapped[uuid.UUID] = _pk()
+    source: Mapped[str] = mapped_column(String(16))  # hn
+    external_id: Mapped[str] = mapped_column(String(32))
+    title: Mapped[str] = mapped_column(String(300))
+    url: Mapped[str | None] = mapped_column(Text, nullable=True)  # article (https only)
+    discussion_url: Mapped[str] = mapped_column(Text)
+    points: Mapped[int] = mapped_column(Integer, default=0)
+    comments: Mapped[int] = mapped_column(Integer, default=0)
+    published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    __table_args__ = (UniqueConstraint("source", "external_id", name="uq_news_source_id"),)

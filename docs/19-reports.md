@@ -18,6 +18,11 @@
 ## API
 `GET/POST /api/v1/admin/reports`, `GET /api/v1/admin/reports/{id}`, `PATCH .../{id}/draft`, `POST .../{id}/{restore,approve,publish}`, `GET .../{id}/preview.html`, `GET /api/v1/admin/publications`, `POST /api/v1/admin/publications/{id}/withdraw`. DB 0009.
 
+## 기술 뉴스 top 3 (2026-12-02 사용자 결정)
+- 출처: Hacker News 검색 API(`hn.algolia.com`, 공개). 최근 7일·30점 이상 글 중 **제목**이 인프라 키워드(Kubernetes, Linux, cloud, GPU, security, CVE 등)에 맞는 것을 점수순으로 저장.
+- 주간 초안 "06 / 이번 주 기술 뉴스 (토픽 참고)" 블록에 상위 3건(제목, 점수·댓글, 원문 링크 — https가 아니면 HN 토론 링크). 뉴스는 **토픽 참고용**이며 사실 근거로 쓰지 않는다(docs/04). AI 초안의 사실 입력에서도 제외.
+- 작업 관리 `지금 수집` "기술 뉴스", 정기 수집 포함.
+
 ## 주간 자동화 (F01, 2026-12-02)
 - CronJob `weekly-draft` 매주 일요일 13:00 KST: 전체 수집(EOS·버전·보안·Kubespray) 후 그 주의 주간 초안을 1회 생성(이미 있으면 건너뜀). 대시보드에 "주간 초안이 만들어졌습니다" 알림.
 - 초안만 만든다. 토픽·100자평(또는 AI 제안) 작성 → 승인 → 발행은 사람이 한다(자동 발행 OFF). 18:00 발행 후보 시각은 운영 절차로 둔다.
