@@ -30,6 +30,7 @@ from ..security import advisories as sec
 from ..compat import kubespray as ksp
 from ..reports import studio as rs
 from .. import portal
+from .. import ops
 from ..ai import gateway as ai
 from .. import sources as srcs
 from ..mail import outbox as ob
@@ -1004,6 +1005,11 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     @app.get("/api/v1/auth/me")
     def me(p: Principal = Depends(current_principal)):  # reachable while must_change is set
         return {"subject": p.subject, "role": p.role, "must_change": p.must_change}
+
+    @app.get("/metrics", include_in_schema=False)
+    def prometheus_metrics(s: Session = Depends(db)):
+        """Cluster-internal Prometheus metrics (the web server only proxies /api/*, so this is not public)."""
+        return Response(ops.metrics(s), media_type="text/plain; version=0.0.4")
 
     @app.get("/healthz")
     def health():
