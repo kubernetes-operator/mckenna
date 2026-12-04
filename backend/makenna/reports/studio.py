@@ -39,6 +39,8 @@ KST = timezone(timedelta(hours=9))
 SUMMARY_MIN, SUMMARY_MAX = 90, 110  # F07: 100자평 (공백 포함 90~110자 제안)
 EDITABLE = {"topic": ("title", "summary"), "text": ("text",), "table": ("note",), "foot": ()}
 PLATFORM = ("kubernetes", "kubespray")
+EMPTY_TEXT = {"platform": "금주에 발표된 버전 정보는 없습니다.", "components": "금주에 발표된 버전 정보는 없습니다."}
+DEFAULT_EMPTY = "해당 기간에 승인된 항목이 없습니다."
 MAX_ROWS = 30  # rows kept in a draft table; `limit` (표시 개수) decides how many are printed
 
 
@@ -300,6 +302,11 @@ def approve(session: Session, report: Report, revision_no: int, actor: str, *, s
 
 
 # ---------------------------------------------------------------- rendering
+def empty_text(manifest: dict, b: dict) -> str:
+    """Wording for a table with nothing to print (weekly version tables say no version was released)."""
+    return EMPTY_TEXT.get(b["key"], DEFAULT_EMPTY) if manifest.get("kind") == "weekly" else DEFAULT_EMPTY
+
+
 def visible_rows(b: dict) -> tuple[list[dict], int]:
     """(rows printed, rows left out by 표시 개수). Included rows keep their order; the limit cuts the tail."""
     rows = [r for r in b.get("rows", []) if r.get("include")]
@@ -364,9 +371,10 @@ def render_body(manifest: dict, img_src=None) -> tuple[str, str, str]:
                 md.append(f"_{hidden}건 생략_")
                 continue
             if not rows:
-                h.append('<p class="muted">해당 기간에 승인된 항목이 없습니다.</p>')
-                t.append("(없음)")
-                md.append("_해당 기간에 승인된 항목이 없습니다._")
+                empty = empty_text(manifest, b)
+                h.append(f'<p class="muted">{escape(empty)}</p>')
+                t.append(empty)
+                md.append(f"_{_md(empty)}_")
                 continue
             head = "".join(f"<th>{escape(c)}</th>" for c in [*b["columns"], "출처"])
             label = b.get("link_label") or "공식 출처"

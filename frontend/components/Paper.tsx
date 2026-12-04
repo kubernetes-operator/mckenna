@@ -2,7 +2,7 @@
 // only https links are rendered as anchors.
 import { BrandBlock } from "@/components/BrandBlock";
 import { safeEvidenceUrl } from "@/lib/lifecycle";
-import { IMAGE_SIZES, visibleRows, type BlockImage, type Manifest } from "@/lib/reports";
+import { emptyText, IMAGE_SIZES, visibleRows, type BlockImage, type Manifest } from "@/lib/reports";
 
 /** 회사 이미지: imageBase is the admin (draft) or public (published issue) image URL prefix. */
 function Figure({ img, base }: { img: BlockImage; base: string }) {
@@ -49,7 +49,7 @@ export function Paper({ m, companyName, highlight, imageBase = "/api/v1/public/i
                         <td>{href ? <a className="evidence" href={href} target="_blank" rel="noopener noreferrer">{b.link_label ?? "공식 출처"}</a> : "—"}</td></tr>;
                     })}</tbody>
                   </table>
-                ) : vis.hidden ? <p className="muted">{vis.hidden}건은 지면 관계로 생략했습니다.</p> : <p className="muted">해당 기간에 승인된 항목이 없습니다.</p>}
+                ) : vis.hidden ? <p className="muted">{vis.hidden}건은 지면 관계로 생략했습니다.</p> : <p className="muted">{emptyText(m, b)}</p>}
                 {vis.rows.length && vis.hidden ? <p className="muted" style={{ fontSize: 11 }}>외 {vis.hidden}건 생략</p> : null}
               </>
             ) : null}

@@ -123,3 +123,18 @@ def test_long_week_is_fitted_and_approval_checks_a4(c, monkeypatch):
     assert blocks(rep2)["security"].get("limit") is not None
     assert c.post(f"/api/v1/admin/reports/{rep2['id']}/a4-check", headers=H["editor"]).json()["pages"] == 1
     assert "A4 맞춤" in rep2["revisions"][0]["note"]
+
+
+def test_empty_version_tables_say_no_version_this_week(c):
+    rep = create(c)
+    rid = rep["id"]
+    rep = c.patch(f"/api/v1/admin/reports/{rid}/draft", headers=H["editor"], json={
+        "base_revision_no": 1, "edits": {"blocks": [{"key": "platform", "include": [False]},
+                                                    {"key": "lifecycle", "include": [False]}]}}).json()
+    html = c.get(f"/api/v1/admin/reports/{rid}/preview.html", headers=H["editor"]).text
+    assert html.count("금주에 발표된 버전 정보는 없습니다.") == 1  # platform only (components still has a row)
+    assert "해당 기간에 승인된 항목이 없습니다." in html  # other tables keep the general wording
+    _, text, md = rs.render_body(rep["manifest"])
+    assert "금주에 발표된 버전 정보는 없습니다." in text and "_금주에 발표된 버전 정보는 없습니다._" in md
+    m = {"kind": "weekly", "blocks": [{"key": "topic", "type": "topic", "title": "", "summary": ""}, {"key": "foot", "type": "foot"}]}
+    assert compose.fill_topic(m)["blocks"][0]["summary"].startswith("금주에 발표된 버전 정보는 없습니다.")
