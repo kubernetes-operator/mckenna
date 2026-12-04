@@ -38,6 +38,11 @@ export function editsFrom(m: Manifest): Record<string, unknown> {
   };
 }
 
+/** Same wording as the server renderer (reports/studio.py EMPTY_TEXT). */
+export function emptyText(m: Manifest, b: Block): string {
+  return m.kind === "weekly" && (b.key === "platform" || b.key === "components") ? "금주에 발표된 버전 정보는 없습니다." : "해당 기간에 승인된 항목이 없습니다.";
+}
+
 /** Rows printed for a table block (included rows, cut at the 표시 개수) and how many were left out. */
 export function visibleRows(b: Block): { rows: Row[]; hidden: number } {
   const inc = (b.rows ?? []).filter((r) => r.include);

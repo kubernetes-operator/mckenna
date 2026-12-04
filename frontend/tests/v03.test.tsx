@@ -291,6 +291,13 @@ describe("표시 개수 (table display limit)", () => {
     const none = renderToStaticMarkup(<Paper m={{ ...m, blocks: [{ ...m.blocks[0], limit: 0 }, m.blocks[1]] }} />);
     expect(none).toContain("3건은 지면 관계로 생략했습니다.");
   });
+  it("empty weekly version tables say no version was released this week", async () => {
+    const { Paper } = await import("@/components/Paper");
+    const html = renderToStaticMarkup(<Paper m={{ ...m, blocks: [{ key: "platform", type: "table" as const, heading: "02", columns: ["n"], rows: [] },
+      { key: "security", type: "table" as const, heading: "04", columns: ["n"], rows: [] }, m.blocks[1]] }} />);
+    expect(html).toContain("금주에 발표된 버전 정보는 없습니다.");
+    expect(html).toContain("해당 기간에 승인된 항목이 없습니다.");
+  });
 });
 
 describe("회사 이미지 (F09)", () => {

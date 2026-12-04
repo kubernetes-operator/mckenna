@@ -78,7 +78,7 @@ def weekly_topic(m: dict) -> tuple[str, str]:
                  for k in (3, 2, 1) if k <= len(rel)]
         s_rel = list(dict.fromkeys(s_rel))
     else:
-        s_rel = ["이번 주 승인된 신규 릴리스는 없습니다."]
+        s_rel = ["금주에 발표된 버전 정보는 없습니다."]
     if sec and urgent:
         s_sec = [f"보안 권고 {len(sec)}건 중 긴급 {urgent}건을 먼저 확인하세요.", f"긴급 보안 권고 {urgent}건을 먼저 확인하세요."]
     elif sec:
