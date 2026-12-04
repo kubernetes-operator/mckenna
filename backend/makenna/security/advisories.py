@@ -309,7 +309,8 @@ def _slugs(session: Session) -> dict:
 
 
 def admin_list(session: Session, *, priority_in: Iterable[str] = (), product: str | None = None,
-               state: str = "all", q: str | None = None, limit: int = 500) -> list[dict]:
+               state: str = "all", q: str | None = None, limit: int | None = 500) -> list[dict]:
+    """Admin rows. Items that need a decision (승인 대기 / 변경됨) come first so a display limit never hides them."""
     slugs = _slugs(session)
     rows = []
     for a in session.scalars(select(Advisory)):
@@ -325,7 +326,8 @@ def admin_list(session: Session, *, priority_in: Iterable[str] = (), product: st
             and (state == "all" or (state == "pending" and r["approval"] == "pending")
                  or (state == "changed" and r["changed_since_approval"]))
             and (not q or q.lower() in f"{r['advisory_id']} {' '.join(r['cves'])} {r['title']}".lower())]
-    return _sort(rows)[:limit]
+    rows = sorted(_sort(rows), key=lambda r: 0 if (r["approval"] == "pending" or r["changed_since_approval"]) else 1)
+    return rows if limit is None else rows[:limit]
 
 
 def public_list(session: Session, *, priority_in: Iterable[str] = (), product: str | None = None,
@@ -366,7 +368,7 @@ def set_approval(session: Session, ids: Iterable[uuid.UUID], *, actor: str, appr
 
 
 def summary(session: Session, since: datetime) -> dict:
-    rows = admin_list(session)
+    rows = admin_list(session, limit=None)  # counts over everything, not the displayed page
     new = [r for r in rows if r["first_seen_at"] and _dt(r["first_seen_at"]) and _dt(r["first_seen_at"]) >= since]
     return {"total": len(rows), "pending": sum(1 for r in rows if r["approval"] == "pending"),
             "changed": sum(1 for r in rows if r["changed_since_approval"]),

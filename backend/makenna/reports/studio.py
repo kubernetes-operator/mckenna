@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from .. import branding as br
 from .. import publishing as pb
+from . import compose
 from . import images as ci
 from ..db.models import Advisory, Product, ProductVersion, Publication, Report, ReportRevision, utcnow
 from ..lifecycle import history as lh
@@ -38,6 +39,7 @@ KST = timezone(timedelta(hours=9))
 SUMMARY_MIN, SUMMARY_MAX = 90, 110  # F07: 100자평 (공백 포함 90~110자 제안)
 EDITABLE = {"topic": ("title", "summary"), "text": ("text",), "table": ("note",), "foot": ()}
 PLATFORM = ("kubernetes", "kubespray")
+MAX_ROWS = 30  # rows kept in a draft table; `limit` (표시 개수) decides how many are printed
 
 
 class StudioError(ValueError):
@@ -95,9 +97,9 @@ def build_weekly(session: Session, today: date) -> tuple[str, dict]:
             {"key": "components", "type": "table", "heading": "03 / 컴포넌트", "note": "",
              "columns": ["제품", "신규 버전", "릴리스일"], "rows": _version_rows([x for x in vers if x[0] not in PLATFORM])},
             {"key": "security", "type": "table", "heading": "04 / Security Watch", "note": "",
-             "columns": ["우선순위", "권고", "제품", "내용"], "rows": sec_rows[:12]},
+             "columns": ["우선순위", "권고", "제품", "내용"], "rows": sec_rows[:MAX_ROWS]},
             {"key": "lifecycle", "type": "table", "heading": "05 / Lifecycle Watch", "note": "",
-             "columns": ["제품", "버전", "지원 종료", "남은 기간"], "rows": eos_rows[:10]},
+             "columns": ["제품", "버전", "지원 종료", "남은 기간"], "rows": eos_rows[:MAX_ROWS]},
             {"key": "news", "type": "table", "heading": "06 / 이번 주 기술 뉴스 (토픽 참고)",
              "note": "커뮤니티 반응(Hacker News 점수) 상위 3건입니다. 사실 근거가 아닌 토픽 참고용입니다.",
              "columns": ["제목", "반응"], "rows": news_rows, "link_label": "원문"},
@@ -154,8 +156,16 @@ def latest(session: Session, report: Report) -> ReportRevision:
                           .order_by(ReportRevision.revision_no.desc()).limit(1))
 
 
-def create(session: Session, kind: str, *, actor: str, today: date, advisory_ids: list[uuid.UUID] = ()) -> Report:
+def create(session: Session, kind: str, *, actor: str, today: date, advisory_ids: list[uuid.UUID] = (),
+           chrome: str | None = None) -> Report:
+    """New draft: facts from approved data, topic written automatically from those facts, and (when a PDF
+    renderer is available) 표시 개수 set so the issue starts on one A4 page."""
     key, manifest = build_weekly(session, today) if kind == "weekly" else build_security(session, list(advisory_ids))
+    compose.fill_topic(manifest)
+    note = "데이터로 초안 생성 · 토픽 자동 작성"
+    if chrome:
+        manifest, pages = fit_a4(manifest, lambda m: _pages(session, m, None, chrome))
+        note += " · A4 맞춤" if pages == 1 else f" · A4 {pages}쪽(표시 개수 조정 필요)"
     if session.scalar(select(Report).where(Report.issue_key == key)) is not None:
         n = session.scalar(select(func.count(Report.id)).where(Report.issue_key.like(f"{key}%")))
         key = f"{key}-{n + 1}"
@@ -163,7 +173,7 @@ def create(session: Session, kind: str, *, actor: str, today: date, advisory_ids
     session.add(rep)
     session.flush()
     session.add(ReportRevision(report_id=rep.id, revision_no=1, snapshot_manifest=manifest, status="draft",
-                               author=actor, content_hash=_hash(manifest), note="데이터로 초안 생성"))
+                               author=actor, content_hash=_hash(manifest), note=note))
     session.flush()
     return rep
 
@@ -182,13 +192,24 @@ def apply_edit(manifest: dict, edits: dict, image_of=None) -> dict:
             raise StudioError(f"unknown block {be.get('key')!r}")
         for f in EDITABLE.get(b["type"], ()):
             if f in be:
-                b[f] = _clean(be[f], 600 if f in ("text", "note") else 200)
+                new = _clean(be[f], 600 if f in ("text", "note") else 200)
+                if b["type"] == "topic" and new != b.get(f):
+                    b.pop("auto", None)  # a person rewrote the automatic topic
+                b[f] = new
         if "include" in be and b["type"] == "table":
             inc = be["include"]
             if not isinstance(inc, list) or len(inc) != len(b["rows"]):
                 raise StudioError("include must list every row")
             for row, on in zip(b["rows"], inc):
                 row["include"] = bool(on)
+        if "limit" in be and b["type"] == "table":
+            lim = be["limit"]
+            if lim is not None and (isinstance(lim, bool) or not isinstance(lim, int) or not 0 <= lim <= MAX_ROWS):
+                raise StudioError(f"표시 개수는 0~{MAX_ROWS} 또는 전체(null)입니다")
+            if lim is None:
+                b.pop("limit", None)
+            else:
+                b["limit"] = lim
         if "image" in be and b["type"] != "foot":
             if image_of is None:
                 raise StudioError("image edits need the image library")
@@ -258,7 +279,8 @@ def problems(manifest: dict) -> dict:
     return {"blocking": blocking, "warnings": warnings}
 
 
-def approve(session: Session, report: Report, revision_no: int, actor: str) -> ReportRevision:
+def approve(session: Session, report: Report, revision_no: int, actor: str, *, store: br.ObjectStore | None = None,
+            chrome: str | None = None) -> ReportRevision:
     rev = session.scalar(select(ReportRevision).where(ReportRevision.report_id == report.id,
                                                       ReportRevision.revision_no == revision_no))
     if rev is None:
@@ -268,12 +290,25 @@ def approve(session: Session, report: Report, revision_no: int, actor: str) -> R
     p = problems(rev.snapshot_manifest)
     if p["blocking"]:
         raise StudioError(" ".join(p["blocking"]))
+    if chrome:  # same check as publish, so an approved revision can always be published
+        pages = _pages(session, rev.snapshot_manifest, store, chrome, report)
+        if pages != 1:
+            raise StudioError(f"A4 한 장을 넘습니다({pages}쪽). 'A4에 맞추기'나 표시 개수로 줄인 뒤 저장하고 승인하세요.")
     rev.status, rev.approved_by, rev.approved_at = "approved", actor, utcnow()
     session.flush()
     return rev
 
 
 # ---------------------------------------------------------------- rendering
+def visible_rows(b: dict) -> tuple[list[dict], int]:
+    """(rows printed, rows left out by 표시 개수). Included rows keep their order; the limit cuts the tail."""
+    rows = [r for r in b.get("rows", []) if r.get("include")]
+    lim = b.get("limit")
+    if isinstance(lim, int) and not isinstance(lim, bool) and 0 <= lim < len(rows):
+        return rows[:lim], len(rows) - lim
+    return rows, 0
+
+
 def _figure(img: dict, img_src) -> tuple[str, str, str]:
     """회사 이미지 markup. Without a resolver (e.g. mail) only the caption line is kept."""
     cap = " · ".join(x for x in (img.get("caption"), f"출처: {img.get('credit')}") if x)
@@ -316,13 +351,18 @@ def render_body(manifest: dict, img_src=None) -> tuple[str, str, str]:
             if fig:
                 h.append(fig[0]); t.append(fig[1]); md += ["", fig[2]]
         elif b["type"] == "table":
-            rows = [r for r in b["rows"] if r.get("include")]
+            rows, hidden = visible_rows(b)
             if b.get("note"):
                 h.append(f"<p>{escape(b['note'])}</p>")
                 t.append(b["note"])
                 md += [_md(b["note"]), ""]
             if fig:
                 h.append(fig[0]); t.append(fig[1]); md += [fig[2], ""]
+            if not rows and hidden:
+                h.append(f'<p class="muted">{hidden}건은 지면 관계로 생략했습니다.</p>')
+                t.append(f"({hidden}건 생략)")
+                md.append(f"_{hidden}건 생략_")
+                continue
             if not rows:
                 h.append('<p class="muted">해당 기간에 승인된 항목이 없습니다.</p>')
                 t.append("(없음)")
@@ -338,6 +378,10 @@ def render_body(manifest: dict, img_src=None) -> tuple[str, str, str]:
             for r in rows:
                 t.append(" · ".join(str(c) for c in r["cells"]) + (f" ({r['source_url']})" if r.get("source_url") else ""))
                 md.append("| " + " | ".join(_md(str(c)) for c in r["cells"]) + f" | {_md_link(r.get('source_url'))} |")
+            if hidden:
+                h.append(f'<p class="muted" style="font-size:11px">외 {hidden}건 생략</p>')
+                t.append(f"외 {hidden}건 생략")
+                md += ["", f"_외 {hidden}건 생략_"]
     return "".join(h), "\n".join(t).strip(), "\n".join(md).strip() + "\n"
 
 
@@ -384,11 +428,48 @@ def pdf_of(html: str, chrome: str) -> tuple[bytes, int]:
     return data, len(re.findall(rb"/Type\s*/Page(?!s)", data))
 
 
+def _pages(session: Session, manifest: dict, store: br.ObjectStore | None, chrome: str, report: Report | None = None) -> int:
+    resolver = ci.data_uri_resolver(session, store) if store is not None else None
+    content = issue_content(manifest, report, img_src=resolver)
+    return pdf_of(pb.render_issue_html(content, br.current_revision(session)), chrome)[1]
+
+
 def a4_pages(session: Session, report: Report, store: br.ObjectStore, chrome: str) -> int:
     """Page count of the latest revision exactly as publish would render it (check before approving)."""
-    rev = latest(session, report)
-    content = issue_content(rev.snapshot_manifest, report, img_src=ci.data_uri_resolver(session, store))
-    return pdf_of(pb.render_issue_html(content, br.current_revision(session)), chrome)[1]
+    return _pages(session, latest(session, report).snapshot_manifest, store, chrome, report)
+
+
+def with_cap(manifest: dict, cap: int) -> dict:
+    """Every table shows at most `cap` of its included rows (tables already shorter keep all)."""
+    m = copy.deepcopy(manifest)
+    for b in m["blocks"]:
+        if b["type"] == "table":
+            n = sum(1 for r in b["rows"] if r.get("include"))
+            if n > cap:
+                b["limit"] = cap
+            else:
+                b.pop("limit", None)
+    return m
+
+
+def fit_a4(manifest: dict, pages_of) -> tuple[dict, int]:
+    """A4에 맞추기: the largest uniform 표시 개수 that keeps one page (binary search, ~5 renders).
+
+    Returns (manifest, pages). Only `limit` changes; included rows, order and wording stay as they are."""
+    full = max([sum(1 for r in b["rows"] if r.get("include")) for b in manifest["blocks"] if b["type"] == "table"] or [0])
+    m0 = with_cap(manifest, full)
+    pages = pages_of(m0)
+    if pages == 1:
+        return m0, 1
+    lo, hi, best = 0, full - 1, None
+    while lo <= hi:
+        mid = (lo + hi) // 2
+        mm = with_cap(manifest, mid)
+        if pages_of(mm) == 1:
+            best, lo = mm, mid + 1
+        else:
+            hi = mid - 1
+    return (best, 1) if best is not None else (m0, pages)
 
 
 def publish(session: Session, report: Report, revision_no: int, *, actor: str, store: br.ObjectStore,

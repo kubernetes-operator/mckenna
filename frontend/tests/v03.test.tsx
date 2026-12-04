@@ -256,7 +256,7 @@ describe("Report Studio (Phase 6)", () => {
     const { editsFrom, moveBlock } = await import("@/lib/reports");
     const e = editsFrom(m) as { order: string[]; blocks: Record<string, unknown>[] };
     expect(e.order).toEqual(["topic", "platform", "foot"]);
-    expect(e.blocks[1]).toEqual({ key: "platform", note: "", include: [true, false], image: null });
+    expect(e.blocks[1]).toEqual({ key: "platform", note: "", include: [true, false], image: null, limit: null });
     expect(JSON.stringify(e)).not.toContain("9.2.1");  // facts are never sent
     expect(moveBlock(m, "platform", -1).blocks.map((b) => b.key)).toEqual(["platform", "topic", "foot"]);
     expect(moveBlock(m, "platform", 1)).toBe(m);  // foot stays last
@@ -268,6 +268,28 @@ describe("Report Studio (Phase 6)", () => {
     expect(html).toContain("9.2.1");
     expect(html).not.toContain("Hidden");
     expect(html).toContain("TECH WEEKLY");
+  });
+});
+
+describe("표시 개수 (table display limit)", () => {
+  const rows = ["a", "b", "c", "d"].map((x, i) => ({ cells: [x, `1.${i}.0`], source_url: null, include: x !== "b" }));
+  const m = { kind: "weekly" as const, issue_label: "I", title: "T",
+    blocks: [{ key: "security", type: "table" as const, heading: "04", note: "", columns: ["n", "v"], rows, limit: 2 },
+      { key: "foot", type: "foot" as const }] };
+  it("cuts included rows at the limit and counts the rest", async () => {
+    const { visibleRows, editsFrom } = await import("@/lib/reports");
+    expect(visibleRows(m.blocks[0])).toEqual({ rows: [rows[0], rows[2]], hidden: 1 });
+    expect(visibleRows({ ...m.blocks[0], limit: null }).hidden).toBe(0);
+    expect((editsFrom(m) as { blocks: Record<string, unknown>[] }).blocks[0].limit).toBe(2);
+  });
+  it("paper prints only the visible rows plus '외 N건 생략'", async () => {
+    const { Paper } = await import("@/components/Paper");
+    const html = renderToStaticMarkup(<Paper m={m} />);
+    expect(html).toContain("1.2.0");
+    expect(html).not.toContain("1.3.0");
+    expect(html).toContain("외 1건 생략");
+    const none = renderToStaticMarkup(<Paper m={{ ...m, blocks: [{ ...m.blocks[0], limit: 0 }, m.blocks[1]] }} />);
+    expect(none).toContain("3건은 지면 관계로 생략했습니다.");
   });
 });
 
