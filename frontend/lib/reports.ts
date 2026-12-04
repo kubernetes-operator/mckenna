@@ -1,9 +1,16 @@
 // Report Studio / publications (roadmap phase 6).
 export interface Row { cells: string[]; source_url: string | null; include: boolean }
+/** 회사 이미지 attached to a block (bytes are content-addressed by sha256; title/credit copied at attach time). */
+export interface BlockImage { sha256: string; title: string; credit: string; width: number; height: number; size: "s" | "m" | "l"; caption?: string }
+export interface CompanyImage { sha256: string; title: string; credit: string; width: number; height: number; mime: string; size_bytes: number; uploaded_by: string; created_at: string | null }
+/** Same caps as the server renderer (reports/images.py SIZES / MAX_H). */
+export const IMAGE_SIZES: Record<BlockImage["size"], { label: string; maxW: number; maxH: number }> = {
+  s: { label: "작게", maxW: 40, maxH: 90 }, m: { label: "중간", maxW: 70, maxH: 150 }, l: { label: "크게", maxW: 100, maxH: 220 },
+};
 export interface Block {
   key: string; type: "topic" | "table" | "text" | "foot"; heading?: string;
   title?: string; summary?: string; badge?: string; text?: string; note?: string; columns?: string[]; rows?: Row[];
-  link_label?: string;
+  link_label?: string; image?: BlockImage;
 }
 export interface Manifest { kind: "weekly" | "security"; issue_label: string; title: string; period?: [string, string]; generated_at?: string; blocks: Block[] }
 export interface Revision { revision_no: number; status: string; author: string; note: string | null; created_at: string | null; approved_by: string | null }
@@ -22,7 +29,7 @@ export function editsFrom(m: Manifest): Record<string, unknown> {
     title: m.title,
     order: m.blocks.map((b) => b.key),
     blocks: m.blocks.filter((b) => b.type !== "foot").map((b) => {
-      const e: Record<string, unknown> = { key: b.key };
+      const e: Record<string, unknown> = { key: b.key, image: b.image ? { sha256: b.image.sha256, size: b.image.size, caption: b.image.caption ?? "" } : null };
       if (b.type === "topic") { e.title = b.title ?? ""; e.summary = b.summary ?? ""; }
       if (b.type === "text") e.text = b.text ?? "";
       if (b.type === "table") { e.note = b.note ?? ""; e.include = (b.rows ?? []).map((r) => r.include); }

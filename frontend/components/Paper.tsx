@@ -2,9 +2,23 @@
 // only https links are rendered as anchors.
 import { BrandBlock } from "@/components/BrandBlock";
 import { safeEvidenceUrl } from "@/lib/lifecycle";
-import type { Manifest } from "@/lib/reports";
+import { IMAGE_SIZES, type BlockImage, type Manifest } from "@/lib/reports";
 
-export function Paper({ m, companyName, highlight }: { m: Manifest; companyName?: string | null; highlight?: string }) {
+/** 회사 이미지: imageBase is the admin (draft) or public (published issue) image URL prefix. */
+function Figure({ img, base }: { img: BlockImage; base: string }) {
+  const size = IMAGE_SIZES[img.size] ?? IMAGE_SIZES.m;
+  const cap = [img.caption, `출처: ${img.credit}`].filter(Boolean).join(" · ");
+  if (!/^[0-9a-f]{64}$/.test(img.sha256)) return null;
+  return (
+    <figure style={{ margin: "8px 0" }}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src={`${base}${img.sha256}`} alt={img.title} style={{ display: "block", maxWidth: `${size.maxW}%`, maxHeight: size.maxH, width: "auto", height: "auto", border: "1px solid #e3e5e8" }} />
+      <figcaption className="muted" style={{ fontSize: 11, marginTop: 3 }}>{cap}</figcaption>
+    </figure>
+  );
+}
+
+export function Paper({ m, companyName, highlight, imageBase = "/api/v1/public/images/" }: { m: Manifest; companyName?: string | null; highlight?: string; imageBase?: string }) {
   const period = m.period ? `${m.period[0]} ~ ${m.period[1]}` : (m.generated_at ?? "").slice(0, 10);
   return (
     <article className="paper">
@@ -20,9 +34,11 @@ export function Paper({ m, companyName, highlight }: { m: Manifest; companyName?
             <h2>{b.heading}{b.badge ? <> <span className="tag urgent">{b.badge}</span></> : null}</h2>
             {b.type === "topic" ? <><p className="lead">{b.title || <span className="muted">(토픽 제목)</span>}</p><p>{b.summary}</p></> : null}
             {b.type === "text" ? <p>{b.text}</p> : null}
+            {b.image && b.type !== "table" ? <Figure img={b.image} base={imageBase} /> : null}
             {b.type === "table" ? (
               <>
                 {b.note ? <p>{b.note}</p> : null}
+                {b.image ? <Figure img={b.image} base={imageBase} /> : null}
                 {(b.rows ?? []).some((r) => r.include) ? (
                   <table>
                     <thead><tr>{[...(b.columns ?? []), "출처"].map((c) => <th key={c}>{c}</th>)}</tr></thead>

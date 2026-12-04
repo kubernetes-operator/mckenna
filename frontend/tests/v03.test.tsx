@@ -256,7 +256,7 @@ describe("Report Studio (Phase 6)", () => {
     const { editsFrom, moveBlock } = await import("@/lib/reports");
     const e = editsFrom(m) as { order: string[]; blocks: Record<string, unknown>[] };
     expect(e.order).toEqual(["topic", "platform", "foot"]);
-    expect(e.blocks[1]).toEqual({ key: "platform", note: "", include: [true, false] });
+    expect(e.blocks[1]).toEqual({ key: "platform", note: "", include: [true, false], image: null });
     expect(JSON.stringify(e)).not.toContain("9.2.1");  // facts are never sent
     expect(moveBlock(m, "platform", -1).blocks.map((b) => b.key)).toEqual(["platform", "topic", "foot"]);
     expect(moveBlock(m, "platform", 1)).toBe(m);  // foot stays last
@@ -268,6 +268,30 @@ describe("Report Studio (Phase 6)", () => {
     expect(html).toContain("9.2.1");
     expect(html).not.toContain("Hidden");
     expect(html).toContain("TECH WEEKLY");
+  });
+});
+
+describe("회사 이미지 (F09)", () => {
+  const sha = "a".repeat(64);
+  const img = { sha256: sha, title: "구성도", credit: "자체 제작", width: 320, height: 180, size: "s" as const, caption: "<b>캡션</b>" };
+  const m = { kind: "weekly" as const, issue_label: "I", title: "T",
+    blocks: [{ key: "topic", type: "topic" as const, heading: "01", title: "t", summary: "s", image: img },
+      { key: "foot", type: "foot" as const }] };
+  it("edits send only the reference, size and caption", async () => {
+    const { editsFrom } = await import("@/lib/reports");
+    const e = editsFrom(m) as { blocks: Record<string, unknown>[] };
+    expect(e.blocks[0].image).toEqual({ sha256: sha, size: "s", caption: "<b>캡션</b>" });
+  });
+  it("paper shows the picture with its credit, escaped, from the given base", async () => {
+    const { Paper } = await import("@/components/Paper");
+    const pub = renderToStaticMarkup(<Paper m={m} />);
+    expect(pub).toContain(`src="/api/v1/public/images/${sha}"`);
+    expect(pub).toContain("max-width:40%");
+    expect(pub).toContain("&lt;b&gt;캡션&lt;/b&gt; · 출처: 자체 제작");
+    const adm = renderToStaticMarkup(<Paper m={m} imageBase="/api/v1/admin/company-images/" />);
+    expect(adm).toContain(`src="/api/v1/admin/company-images/${sha}"`);
+    const bad = renderToStaticMarkup(<Paper m={{ ...m, blocks: [{ ...m.blocks[0], image: { ...img, sha256: "../x" } }, m.blocks[1]] }} />);
+    expect(bad).not.toContain("<img");
   });
 });
 

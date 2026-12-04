@@ -10,7 +10,7 @@ import uuid
 from datetime import date
 from typing import Iterator, Literal
 
-from fastapi import Depends, FastAPI, File, HTTPException, Query, Request, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi import Path as Path_
 from fastapi.responses import HTMLResponse, Response
 from pydantic import BaseModel, Field
@@ -29,6 +29,7 @@ from .. import dashboard as dash
 from ..security import advisories as sec
 from ..compat import kubespray as ksp
 from ..reports import studio as rs
+from ..reports import images as ci
 from .. import portal
 from .. import ops
 from .. import notify
@@ -672,7 +673,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         try:
             return fn()
         except rs.StudioError as exc:
-            raise HTTPException(409 if "conflict" in str(exc) or "이미" in str(exc) else 422, str(exc)) from exc
+            raise HTTPException(409 if "conflict" in str(exc) or str(exc).startswith("이미 ") else 422, str(exc)) from exc
 
     @app.get("/api/v1/admin/reports")
     def list_reports(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
@@ -725,8 +726,45 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     def preview_report(rid: uuid.UUID, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
         rep = _report(s, rid)
         rev = rs.latest(s, rep)
-        return HTMLResponse(rs.pb.render_issue_html(rs.issue_content(rev.snapshot_manifest, rep), br.current_revision(s)),
+        content = rs.issue_content(rev.snapshot_manifest, rep, img_src=ci.data_uri_resolver(s, app.state.store))
+        return HTMLResponse(rs.pb.render_issue_html(content, br.current_revision(s)),
                             headers={"Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src data:"})
+
+    # ------------------------------------------------------------------ 회사 이미지 (report block pictures, F09)
+    def _image_response(s: Session, sha: str, cache: str) -> Response:
+        img = ci.by_sha(s, sha)
+        if img is None:
+            raise HTTPException(404, "not found")
+        return Response(app.state.store.get(img.object_key), media_type=img.mime,
+                        headers={"Cache-Control": cache, "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "default-src 'none'"})
+
+    @app.get("/api/v1/admin/company-images")
+    def list_company_images(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        return {"items": ci.library(s), "max_bytes": ci.MAX_BYTES, "sizes": ci.SIZES}
+
+    @app.post("/api/v1/admin/company-images", status_code=201)
+    async def upload_company_image(file: UploadFile = File(...), title: str = Form(..., max_length=200),
+                                   credit: str = Form(..., max_length=400), s: Session = Depends(db),
+                                   p: Principal = Depends(require("editor"))):
+        data = await file.read(ci.MAX_BYTES + 1)
+        try:
+            img = ci.upload(s, app.state.store, p.subject, data, title=title, credit=credit)
+        except ci.ImageError as exc:
+            bad(exc, 413 if len(data) > ci.MAX_BYTES else 422)
+        audit(s, p, "company_image.upload", f"company_image:{img.sha256[:12]}", {"bytes": img.size_bytes})
+        return ci.view(img)
+
+    @app.get("/api/v1/admin/company-images/{sha}")
+    def get_company_image(sha: str = Path_(pattern=r"^[0-9a-f]{64}$"), s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        return _image_response(s, sha, "private, max-age=86400, immutable")
+
+    @app.get("/api/v1/public/images/{sha}")
+    def public_image(sha: str = Path_(pattern=r"^[0-9a-f]{64}$"), s: Session = Depends(db)):
+        """Only pictures used by a live publication (drafts and withdrawn issues stay private)."""
+        if not ci.publicly_used(s, sha):
+            raise HTTPException(404, "not found")
+        return _image_response(s, sha, "public, max-age=300")
 
     @app.get("/api/v1/admin/ai/status")
     def ai_status(s: Session = Depends(db), p: Principal = Depends(require("editor"))):
@@ -736,6 +774,14 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
                 "recent": [{"task": r.task, "status": r.status, "provider": r.provider, "model": r.model,
                             "created_at": r.created_at.isoformat(), "created_by": r.created_by,
                             "tokens": [r.input_tokens, r.output_tokens]} for r in recent]}
+
+    @app.post("/api/v1/admin/reports/{rid}/a4-check")
+    def a4_check(rid: uuid.UUID, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        """A4 한 장 확인 for the latest saved revision (same renderer as publish). pages=None without Chromium."""
+        rep = _report(s, rid)
+        chrome = rs.chromium()
+        pages = rs.a4_pages(s, rep, app.state.store, chrome) if chrome else None
+        return {"pages": pages, "ok": pages == 1 if pages is not None else None, "revision_no": rs.latest(s, rep).revision_no}
 
     @app.post("/api/v1/admin/reports/{rid}/ai-suggest")
     def ai_suggest(rid: uuid.UUID, body: AiSuggestIn, s: Session = Depends(db), p: Principal = Depends(require("editor"))):

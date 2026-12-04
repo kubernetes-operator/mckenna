@@ -208,6 +208,23 @@ async function main() {
   await fill("#tSummary", "가".repeat(100));
   await click("초안 저장");
   check("초안 저장 → 수정본 2", await waitFor(async () => (await text()).includes("수정본 2")));
+  // 회사 이미지: upload a PNG made in the page, attach to the topic block, save, A4 check
+  await evaluate(`(async () => { const c = document.createElement("canvas"); c.width = 480; c.height = 200;
+    const g = c.getContext("2d"); g.fillStyle = "#2b5d8a"; g.fillRect(0, 0, 480, 200);
+    const blob = await new Promise((r) => c.toBlob(r, "image/png"));
+    const input = document.querySelector('input[type=file]'); const dt = new DataTransfer();
+    dt.items.add(new File([blob], "e2e.png", { type: "image/png" })); input.files = dt.files;
+    input.dispatchEvent(new Event("change", { bubbles: true })); return true; })()`);
+  await fill('input[aria-label="이미지 이름"]', "E2E 구성도");
+  await fill('input[aria-label="출처·권리 표기"]', "자체 제작 (FIXTURE)");
+  await click("올리고 이 블록에 넣기");
+  check("회사 이미지 업로드 → 블록에 표시", await waitFor(async () => (await evaluate(`(() => { const i = document.querySelector('.paper img[alt="E2E 구성도"]'); return !!i && i.complete && i.naturalWidth === 480; })()`)) && (await text()).includes("출처: 자체 제작 (FIXTURE)")));
+  await click("크게");
+  await click("초안 저장");
+  check("이미지 포함 초안 저장 → 수정본 3", await waitFor(async () => (await text()).includes("수정본 3")));
+  await click("A4 확인");
+  check("A4 확인: 이미지 포함 1쪽 (실제 PDF 렌더)", await waitFor(async () => (await text()).includes("A4 확인 (1쪽)"), 30000));
+  await shot("06-studio-company-image");
   await click("승인");
   check("승인", await waitFor(async () => (await text()).includes("승인됨")));
   await click("발행");
@@ -221,6 +238,7 @@ async function main() {
     return t.includes("운영의 방향을 찾다") && t.includes("긴급 보안 권고") && t.includes("Security Watch"); }));
   await goto("/weekly");
   check("공개 주간 뉴스레터: 발행한 호 표시", await waitFor(async () => (await text()).includes("E2E 주간 토픽")));
+  check("공개 주간: 회사 이미지 공개 경로로 표시", await waitFor(async () => evaluate(`(() => { const i = document.querySelector('.paper img[alt="E2E 구성도"]'); return !!i && i.src.includes("/api/v1/public/images/") && i.complete && i.naturalWidth === 480; })()`)));
   await goto("/archive");
   check("공개 아카이브 목록", await waitFor(async () => (await text()).includes("정기 및 긴급 보고서") && (await text()).includes("주간")));
 

@@ -87,7 +87,8 @@ def main() -> int:
     users.chmod(0o600)
     env = {**os.environ, "DATABASE_URL": db_url, "MAKENNA_USERS_FILE": str(users),
            "MAKENNA_SESSION_SECRET": secrets.token_hex(32), "MAIL_UNSUBSCRIBE_SECRET": secrets.token_hex(32),
-           "MAKENNA_COOKIE_SECURE": "false", "MAIL_ENABLED": "false", "MAIL_TRANSPORT": "mock"}
+           "MAKENNA_COOKIE_SECURE": "false", "MAIL_ENABLED": "false", "MAIL_TRANSPORT": "mock",
+           "MAKENNA_CHROMIUM": str(chrome)}  # real PDF render: A4 check + one-page publish
     procs: list[subprocess.Popen] = []
     try:
         subprocess.run([str(ROOT / ".venv/bin/alembic"), "upgrade", "head"], cwd=ROOT, env=env, check=True,
