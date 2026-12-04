@@ -255,6 +255,9 @@
 ### 빈 버전 표 문구 (2026-12-04, 브랜치 `feature/empty-version-text`)
 - 주간 버전 표(02·03)가 비면 "금주에 발표된 버전 정보는 없습니다." 표시. 테스트(실제 실행): `pytest -q` **273 passed, 32 skipped**, `vitest` **48 passed**, `tsc` 통과, E2E **56/56**.
 
+### 운영 반영 2abd72a0b489 (2026-12-04, PR #56·#57, 승인 후)
+- 빈 버전 표 문구 반영. Argo CD Synced/Healthy. 확인(실제 실행): 초안 w49-5의 "02 / Kubernetes & Kubespray"가 "금주에 발표된 버전 정보는 없습니다."로 렌더됨.
+
 ### 미해결 / 다음
 1. ~~OIDC verifier~~ → 파일 로그인으로 대체(구현 완료). 계정 파일·`MAKENNA_SESSION_SECRET`은 운영자가 설정해야 동작. 로그인 실패 제한은 단일 프로세스 메모리 기준. 공개 lifecycle은 관리자 승인 기록만 노출(2026-11-30 구현). CSRF는 세션 기반으로 적용, 일반 API rate limit은 미적용.
 2. 화면 시각 비교·로그인 후 브라우저 E2E는 스크립트로 실시(위 참조, CI 없음 → 수동 실행). 수신자 개별 추가/해지 UI는 구현 완료. 캠페인 생성 UI(발행 이력 화면과 연결)는 Publications 화면(Phase 6) 구현 시 추가.
