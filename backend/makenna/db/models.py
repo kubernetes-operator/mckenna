@@ -544,3 +544,18 @@ class NewsItem(Base):  # 0012 — tech news for topic discovery only (never a fa
     published_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     collected_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
     __table_args__ = (UniqueConstraint("source", "external_id", name="uq_news_source_id"),)
+
+
+class CompanyImage(Base):  # 0013 — 회사 이미지: pictures an editor attaches to a report block
+    __tablename__ = "company_images"
+    id: Mapped[uuid.UUID] = _pk()
+    sha256: Mapped[str] = mapped_column(String(64), unique=True)  # of the re-encoded bytes (content address)
+    object_key: Mapped[str] = mapped_column(String(255))
+    mime: Mapped[str] = mapped_column(String(32))
+    width: Mapped[int] = mapped_column(Integer)
+    height: Mapped[int] = mapped_column(Integer)
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    title: Mapped[str] = mapped_column(String(80))  # also the alt text
+    credit: Mapped[str] = mapped_column(String(200))  # 출처·권리 표기 (required)
+    uploaded_by: Mapped[str] = mapped_column(String(64))
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

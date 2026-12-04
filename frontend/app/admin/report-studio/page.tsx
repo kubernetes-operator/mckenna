@@ -8,7 +8,7 @@ import { AdminShell } from "@/components/Shell";
 import { useToast } from "@/components/Toast";
 import { api, errorText } from "@/lib/api";
 import { formatRunTime } from "@/lib/jobs";
-import { editsFrom, moveBlock, statusLabel, SUMMARY_MAX, SUMMARY_MIN, type Manifest, type ReportView } from "@/lib/reports";
+import { editsFrom, IMAGE_SIZES, moveBlock, statusLabel, SUMMARY_MAX, SUMMARY_MIN, type BlockImage, type CompanyImage, type Manifest, type ReportView } from "@/lib/reports";
 import type { AdvisoryRow } from "@/lib/security";
 
 interface Suggestion { status: string; output: Record<string, string> | null; problems: string[]; provider: string; model: string; apply_to: string; block: string }
@@ -27,6 +27,43 @@ export default function ReportStudio() {
   const [sug, setSug] = useState<Suggestion | null>(null);
   const [aiCfg, setAiCfg] = useState<{ provider: string; model: string; configured: boolean } | null>(null);
   useEffect(() => { api<{ provider: string; model: string; configured: boolean }>("/api/v1/admin/ai/status").then(setAiCfg).catch(() => setAiCfg(null)); }, []);
+  const [images, setImages] = useState<CompanyImage[]>([]);
+  const [upFile, setUpFile] = useState<File | null>(null);
+  const [upTitle, setUpTitle] = useState("");
+  const [upCredit, setUpCredit] = useState("");
+  const [a4, setA4] = useState<{ revision_no: number; pages: number | null } | null>(null);
+  const loadImages = useCallback(() => { api<{ items: CompanyImage[] }>("/api/v1/admin/company-images").then((d) => setImages(d.items)).catch(() => setImages([])); }, []);
+  useEffect(loadImages, [loadImages]);
+
+  function attach(img: CompanyImage | null, patch: Partial<BlockImage> = {}) {
+    const cur = work?.blocks.find((b) => b.key === sel)?.image;
+    setBlock({ image: img ? { sha256: img.sha256, title: img.title, credit: img.credit, width: img.width, height: img.height,
+      size: cur?.size ?? "m", caption: cur?.caption ?? "", ...patch } : undefined });
+  }
+  async function uploadImage() {
+    if (!upFile) return;
+    const fd = new FormData();
+    fd.append("file", upFile);
+    fd.append("title", upTitle);
+    fd.append("credit", upCredit);
+    setBusy(true);
+    try {
+      const img = await api<CompanyImage>("/api/v1/admin/company-images", { method: "POST", body: fd });
+      loadImages();
+      attach(img);
+      setUpFile(null); setUpTitle(""); setUpCredit("");
+      toast("회사 이미지를 올리고 선택한 블록에 넣었습니다. '초안 저장'을 누르세요.");
+    } catch (e) { toast(errorText(e)); } finally { setBusy(false); }
+  }
+  async function checkA4() {
+    if (!rep) return;
+    setBusy(true);
+    try {
+      const r = await api<{ pages: number | null; ok: boolean | null; revision_no: number }>(`/api/v1/admin/reports/${rep.id}/a4-check`, { method: "POST" });
+      setA4(r);
+      toast(r.pages === null ? "이 서버에는 PDF 렌더러가 없어 쪽수를 확인할 수 없습니다." : r.ok ? "A4 한 장에 들어갑니다." : `A4 ${r.pages}쪽입니다. 표 항목이나 이미지 크기를 줄이세요.`);
+    } catch (e) { toast(errorText(e)); } finally { setBusy(false); }
+  }
 
   async function aiSuggest() {
     if (!rep) return;
@@ -109,6 +146,8 @@ export default function ReportStudio() {
             <div>
               <button disabled={busy || !dirty} onClick={() => call(`/api/v1/admin/reports/${rep.id}/draft`, "PATCH", { base_revision_no: rep.revision_no, edits: editsFrom(work) }, "초안을 저장했습니다")}>초안 저장</button>{" "}
               <a href={`/api/v1/admin/reports/${rep.id}/preview.html`} target="_blank" rel="noopener noreferrer"><button type="button">HTML 미리보기</button></a>{" "}
+              <button disabled={busy || !!dirty} title="저장된 최신 수정본을 발행과 같은 방식으로 PDF로 만들어 쪽수를 셉니다" onClick={checkA4}>
+                A4 확인{a4 && a4.revision_no === rep.revision_no && a4.pages !== null ? ` (${a4.pages}쪽)` : ""}</button>{" "}
               <button onClick={() => window.print()}>PDF / 인쇄</button>{" "}
               <button disabled={busy || !!dirty || rep.status !== "draft" || rep.problems.blocking.length > 0} onClick={() => call(`/api/v1/admin/reports/${rep.id}/approve`, "POST", { revision_no: rep.revision_no }, "승인했습니다")}>승인</button>{" "}
               <button className="primary" disabled={busy || rep.status !== "approved"} onClick={() => { if (window.confirm("이 수정본을 공개 발행합니다. 계속할까요?")) call(`/api/v1/admin/reports/${rep.id}/publish`, "POST", { revision_no: rep.revision_no }, "발행했습니다"); }}>발행</button>
@@ -131,7 +170,7 @@ export default function ReportStudio() {
                 </div>
               ))}
             </div>
-            <Paper m={work} highlight={sel} />
+            <div><Paper m={work} highlight={sel} imageBase="/api/v1/admin/company-images/" /></div>
             <div className="card editor no-print">
               <h3>블록 속성</h3>
               <label>리포트 제목</label>
@@ -160,6 +199,38 @@ export default function ReportStudio() {
                   ))}
                   {(block.rows ?? []).length === 0 ? <p className="muted">이 기간에 승인된 항목이 없습니다.</p> : null}
                 </>
+              ) : null}
+              {block && block.type !== "foot" ? (
+                <div className="line">
+                  <h3>회사 이미지</h3>
+                  <div className="muted">이 블록에 그림 한 장(아키텍처 그림·화면 캡처 등)을 넣습니다. 그림 아래에 출처가 표시됩니다.</div>
+                  <label>이미지 선택</label>
+                  <select aria-label="회사 이미지 선택" value={block.image?.sha256 ?? ""} onChange={(e) => attach(images.find((i) => i.sha256 === e.target.value) ?? null)}>
+                    <option value="">(없음)</option>
+                    {images.map((i) => <option key={i.sha256} value={i.sha256}>{i.title} · {i.width}×{i.height}</option>)}
+                  </select>
+                  {block.image ? (
+                    <>
+                      <label>크기</label>
+                      <div style={{ display: "flex", gap: 4 }}>
+                        {(Object.keys(IMAGE_SIZES) as BlockImage["size"][]).map((k) => (
+                          <button key={k} type="button" style={{ fontWeight: block.image?.size === k ? "bold" : undefined, textAlign: "center" }}
+                            onClick={() => setBlock({ image: { ...block.image!, size: k } })}>{IMAGE_SIZES[k].label}</button>
+                        ))}
+                      </div>
+                      <label>설명 (선택)</label>
+                      <input aria-label="이미지 설명" value={block.image.caption ?? ""} maxLength={120} onChange={(e) => setBlock({ image: { ...block.image!, caption: e.target.value } })} />
+                      <div className="muted">출처: {block.image.credit}</div>
+                    </>
+                  ) : null}
+                  <label>새 이미지 올리기 (PNG·JPEG·WebP, 5MB 이하)</label>
+                  <input aria-label="이미지 파일" type="file" accept="image/png,image/jpeg,image/webp" onChange={(e) => setUpFile(e.target.files?.[0] ?? null)} />
+                  <label>이미지 이름</label>
+                  <input aria-label="이미지 이름" value={upTitle} maxLength={80} onChange={(e) => setUpTitle(e.target.value)} placeholder="예: 클러스터 구성도" />
+                  <label>출처·권리 표기 (필수)</label>
+                  <input aria-label="출처·권리 표기" value={upCredit} maxLength={200} onChange={(e) => setUpCredit(e.target.value)} placeholder="예: 자체 제작 / Kubernetes 문서(CC BY 4.0)" />
+                  <button type="button" disabled={busy || !upFile || !upTitle.trim() || !upCredit.trim()} onClick={uploadImage}>올리고 이 블록에 넣기</button>
+                </div>
               ) : null}
               <div className="line">
                 <h3>수정본</h3>

@@ -28,6 +28,7 @@ from sqlalchemy.orm import Session
 
 from .. import branding as br
 from .. import publishing as pb
+from . import images as ci
 from ..db.models import Advisory, Product, ProductVersion, Publication, Report, ReportRevision, utcnow
 from ..lifecycle import history as lh
 from ..security import advisories as sec
@@ -167,8 +168,10 @@ def create(session: Session, kind: str, *, actor: str, today: date, advisory_ids
     return rep
 
 
-def apply_edit(manifest: dict, edits: dict) -> dict:
-    """Only editable wording, row selection and block order change. Facts stay as built (locked)."""
+def apply_edit(manifest: dict, edits: dict, image_of=None) -> dict:
+    """Only editable wording, row selection, block order and 회사 이미지 change. Facts stay as built (locked).
+
+    image_of(raw) validates a block's `image` edit against the image library (None removes it)."""
     m = copy.deepcopy(manifest)
     if "title" in edits:
         m["title"] = _clean(edits["title"], 120) or m["title"]
@@ -186,6 +189,14 @@ def apply_edit(manifest: dict, edits: dict) -> dict:
                 raise StudioError("include must list every row")
             for row, on in zip(b["rows"], inc):
                 row["include"] = bool(on)
+        if "image" in be and b["type"] != "foot":
+            if image_of is None:
+                raise StudioError("image edits need the image library")
+            img = image_of(be["image"])
+            if img is None:
+                b.pop("image", None)
+            else:
+                b["image"] = img
     if "order" in edits:
         order = list(edits["order"])
         if sorted(order) != sorted(by_key) or order[-1] != "foot":
@@ -205,7 +216,12 @@ def save(session: Session, report: Report, *, base_revision_no: int, edits: dict
     cur = latest(session, report)
     if cur.revision_no != base_revision_no:
         raise StudioError(f"conflict: latest revision is {cur.revision_no}")  # someone saved meanwhile
-    m = apply_edit(cur.snapshot_manifest, edits)
+    def image_of(raw):
+        try:
+            return ci.block_image(session, raw)
+        except ci.ImageError as exc:
+            raise StudioError(str(exc)) from exc
+    m = apply_edit(cur.snapshot_manifest, edits, image_of)
     rev = ReportRevision(report_id=report.id, revision_no=cur.revision_no + 1, snapshot_manifest=m, status="draft",
                          author=actor, content_hash=_hash(m), note=_clean(note, 200) or "편집 저장")
     session.add(rev)
@@ -258,8 +274,25 @@ def approve(session: Session, report: Report, revision_no: int, actor: str) -> R
 
 
 # ---------------------------------------------------------------- rendering
-def render_body(manifest: dict) -> tuple[str, str, str]:
-    """(html, text, markdown). Everything is escaped; only official https links become anchors."""
+def _figure(img: dict, img_src) -> tuple[str, str, str]:
+    """회사 이미지 markup. Without a resolver (e.g. mail) only the caption line is kept."""
+    cap = " · ".join(x for x in (img.get("caption"), f"출처: {img.get('credit')}") if x)
+    src = img_src(img["sha256"]) if img_src else None
+    size = img.get("size") if img.get("size") in ci.SIZES else "m"
+    html = ""
+    if src and src.startswith("data:image/"):
+        html = (f'<figure style="margin:8px 0">'
+                f'<img src="{escape(src, quote=True)}" alt="{escape(img.get("title") or "", quote=True)}" '
+                f'style="display:block;max-width:{ci.SIZES[size]}%;max-height:{ci.MAX_H[size]}px;width:auto;height:auto;'
+                f'border:1px solid #e3e5e8">'
+                f'<figcaption class="muted" style="font-size:11px;margin-top:3px">{escape(cap)}</figcaption></figure>')
+    return html, f"[이미지] {img.get('title')} ({cap})", f"_[이미지: {_md(img.get('title') or '')}] {_md(cap)}_"
+
+
+def render_body(manifest: dict, img_src=None) -> tuple[str, str, str]:
+    """(html, text, markdown). Everything is escaped; only official https links become anchors.
+
+    img_src(sha256) -> data: URI for 회사 이미지 (None = leave the picture out, keep its caption in text/md)."""
     h, t, md = [], [], []
     for b in manifest["blocks"]:
         if b["type"] == "foot":
@@ -268,21 +301,28 @@ def render_body(manifest: dict) -> tuple[str, str, str]:
         h.append(f"<h2>{escape(b['heading'])}</h2>")
         t.append(f"\n{b['heading']}")
         md.append(f"\n## {b['heading']}\n")
+        fig = _figure(b["image"], img_src) if b.get("image") else None
         if b["type"] == "topic":
             badge = f' <span class="tag urgent">{escape(b["badge"])}</span>' if b.get("badge") else ""
             h.append(f'<p class="lead">{escape(b.get("title") or "")}{badge}</p><p>{escape(b.get("summary") or "")}</p>')
             t += [b.get("title") or "", b.get("summary") or ""]
             md += [f"**{_md(b.get('title') or '')}**", "", _md(b.get("summary") or "")]
+            if fig:
+                h.append(fig[0]); t.append(fig[1]); md += ["", fig[2]]
         elif b["type"] == "text":
             h.append(f"<p>{escape(b.get('text') or '')}</p>")
             t.append(b.get("text") or "")
             md.append(_md(b.get("text") or ""))
+            if fig:
+                h.append(fig[0]); t.append(fig[1]); md += ["", fig[2]]
         elif b["type"] == "table":
             rows = [r for r in b["rows"] if r.get("include")]
             if b.get("note"):
                 h.append(f"<p>{escape(b['note'])}</p>")
                 t.append(b["note"])
                 md += [_md(b["note"]), ""]
+            if fig:
+                h.append(fig[0]); t.append(fig[1]); md += [fig[2], ""]
             if not rows:
                 h.append('<p class="muted">해당 기간에 승인된 항목이 없습니다.</p>')
                 t.append("(없음)")
@@ -319,8 +359,8 @@ def _md_link(u) -> str:
     return f"<{u}>" if u and ">" not in u else "—"
 
 
-def issue_content(manifest: dict, report: Report, public_url: str | None = None) -> pb.IssueContent:
-    body_html, body_text, _ = render_body(manifest)
+def issue_content(manifest: dict, report: Report, public_url: str | None = None, img_src=None) -> pb.IssueContent:
+    body_html, body_text, _ = render_body(manifest, img_src)
     period = manifest.get("period")
     date_label = f"{period[0]} ~ {period[1]}" if period else manifest.get("generated_at", "")[:10]
     return pb.IssueContent(manifest["kind"], manifest["issue_label"], manifest["title"], date_label, body_html,
@@ -344,6 +384,13 @@ def pdf_of(html: str, chrome: str) -> tuple[bytes, int]:
     return data, len(re.findall(rb"/Type\s*/Page(?!s)", data))
 
 
+def a4_pages(session: Session, report: Report, store: br.ObjectStore, chrome: str) -> int:
+    """Page count of the latest revision exactly as publish would render it (check before approving)."""
+    rev = latest(session, report)
+    content = issue_content(rev.snapshot_manifest, report, img_src=ci.data_uri_resolver(session, store))
+    return pdf_of(pb.render_issue_html(content, br.current_revision(session)), chrome)[1]
+
+
 def publish(session: Session, report: Report, revision_no: int, *, actor: str, store: br.ObjectStore,
             chrome: str | None = None) -> Publication:
     rev = session.scalar(select(ReportRevision).where(ReportRevision.report_id == report.id,
@@ -353,7 +400,7 @@ def publish(session: Session, report: Report, revision_no: int, *, actor: str, s
     if rev is None or rev.status != "approved":
         raise StudioError("승인된 수정본만 발행할 수 있습니다")
     brand = br.current_revision(session)
-    content = issue_content(rev.snapshot_manifest, report)
+    content = issue_content(rev.snapshot_manifest, report, img_src=ci.data_uri_resolver(session, store))
     html = pb.render_issue_html(content, brand)
     _, _, md = render_body(rev.snapshot_manifest)
     md = f"# {rev.snapshot_manifest['title']}\n\n{content.issue_label} · {content.date_label}\n{md}"
