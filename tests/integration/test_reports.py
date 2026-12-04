@@ -82,7 +82,13 @@ def test_weekly_draft_uses_approved_data_only(c):
     assert [r["cells"][1] for r in b["components"]["rows"]] == ["9.20.2"]  # 9.20.3 not approved
     assert b["security"]["rows"][0]["cells"][:2] == ["P0", "GHSA-aaaa-0001-0001"]
     assert b["lifecycle"]["rows"][0]["cells"][-1] == "D-52"
-    assert rep["problems"]["blocking"] == ["토픽 제목을 입력하세요."]
+    # topic is written automatically from the draft's own facts (2026-12-04 user request)
+    t = b["topic"]
+    assert t["auto"] is True and rep["problems"] == {"blocking": [], "warnings": []}
+    assert "Kubernetes 9.2.1" in t["title"] and len(t["title"]) <= 60
+    assert 90 <= len(t["summary"]) <= 110 and "9.2.1" in t["summary"]
+    from makenna.ai import gateway as ai
+    assert ai.check("topic", {"title": t["title"], "summary": t["summary"]}, ai.facts_for(rep["manifest"], "topic")) == []
     assert rep["issue_key"] == "weekly-2099-w11" and rep["revision_no"] == 1
 
 

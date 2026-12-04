@@ -682,7 +682,8 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     @app.post("/api/v1/admin/reports", status_code=201)
     def create_report(body: ReportCreateIn, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
         """데이터로 초안 생성 (approved data only; facts locked)."""
-        rep = _studio(lambda: rs.create(s, body.kind, actor=p.subject, today=_today(), advisory_ids=body.advisory_ids))
+        rep = _studio(lambda: rs.create(s, body.kind, actor=p.subject, today=_today(), advisory_ids=body.advisory_ids,
+                                       chrome=rs.chromium()))
         audit(s, p, "report.create", f"report:{rep.id}", {"kind": body.kind, "issue_key": rep.issue_key})
         return rs.report_view(s, rep)
 
@@ -708,7 +709,7 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     @app.post("/api/v1/admin/reports/{rid}/approve")
     def approve_report(rid: uuid.UUID, body: RevisionIn, s: Session = Depends(db), p: Principal = Depends(require("publisher"))):
         rep = _report(s, rid)
-        _studio(lambda: rs.approve(s, rep, body.revision_no, p.subject))
+        _studio(lambda: rs.approve(s, rep, body.revision_no, p.subject, store=app.state.store, chrome=rs.chromium()))
         audit(s, p, "report.approve", f"report:{rep.id}", {"revision_no": body.revision_no})
         return rs.report_view(s, rep)
 
@@ -782,6 +783,19 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
         chrome = rs.chromium()
         pages = rs.a4_pages(s, rep, app.state.store, chrome) if chrome else None
         return {"pages": pages, "ok": pages == 1 if pages is not None else None, "revision_no": rs.latest(s, rep).revision_no}
+
+    @app.post("/api/v1/admin/reports/{rid}/a4-fit")
+    def a4_fit(rid: uuid.UUID, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
+        """A4에 맞추기: suggested 표시 개수 per table for the latest saved revision. A suggestion only -
+        the editor applies it and saves a new revision."""
+        rep = _report(s, rid)
+        chrome = rs.chromium()
+        if not chrome:
+            raise HTTPException(422, "이 서버에는 PDF 렌더러가 없어 A4 맞춤을 계산할 수 없습니다")
+        rev = rs.latest(s, rep)
+        m, pages = rs.fit_a4(rev.snapshot_manifest, lambda mm: rs._pages(s, mm, app.state.store, chrome, rep))
+        return {"pages": pages, "ok": pages == 1, "revision_no": rev.revision_no,
+                "limits": {b["key"]: b.get("limit") for b in m["blocks"] if b["type"] == "table"}}
 
     @app.post("/api/v1/admin/reports/{rid}/ai-suggest")
     def ai_suggest(rid: uuid.UUID, body: AiSuggestIn, s: Session = Depends(db), p: Principal = Depends(require("editor"))):
@@ -873,9 +887,10 @@ def create_app(engine: Engine | None = None, *, settings: Settings | None = None
     def admin_security(priority: list[str] = PriorityQ, product: str | None = Query(default=None, max_length=64),
                        state: Literal["all", "pending", "changed"] = "all", q: str | None = Query(default=None, max_length=64),
                        s: Session = Depends(db), p: Principal = Depends(require("admin"))):
-        items = sec.admin_list(s, priority_in=priority, product=product, state=state, q=q)
+        matching = sec.admin_list(s, priority_in=priority, product=product, state=state, q=q, limit=None)
+        items = matching[:500]
         from datetime import datetime as _dt, timedelta as _td, timezone as _tz
-        return {"items": items, "summary": sec.summary(s, _dt.now(_tz.utc) - _td(days=7)), "watch": sec.watch_state(s)}
+        return {"items": items, "matching": len(matching), "summary": sec.summary(s, _dt.now(_tz.utc) - _td(days=7)), "watch": sec.watch_state(s)}
 
     @app.post("/api/v1/admin/security/approve")
     def approve_security(body: VersionIdsIn, s: Session = Depends(db), p: Principal = Depends(require("admin"))):

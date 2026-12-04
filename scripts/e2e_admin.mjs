@@ -199,7 +199,11 @@ async function main() {
   await goto("/admin/report-studio");
   await waitFor(async () => (await text()).includes("주간 초안 생성"));
   await click("주간 초안 생성");
-  check("주간 초안 생성(승인된 데이터)", await waitFor(async () => (await text()).includes("콘텐츠 블록") && (await text()).includes("토픽 제목을 입력하세요")));
+  check("주간 초안 생성: 토픽 자동 작성", await waitFor(async () => { const t = await text();
+    return t.includes("콘텐츠 블록") && t.includes("자동 작성") && !t.includes("토픽 제목을 입력하세요"); }));
+  check("자동 토픽 제목·100자평 채워짐", (await evaluate(`document.querySelector("#tTitle").value.length > 0 && document.querySelector("#tSummary").value.length >= 90`)) === true);
+  await click("A4에 맞추기");
+  check("A4에 맞추기 (실제 PDF 렌더)", await waitFor(async () => (await text()).includes("A4 한 장에 들어갑니다") || (await text()).includes("A4 한 장에 맞게"), 30000));
   await click("선택 블록 AI 재생성");
   check("AI 초안 제안(시험 모드) 검증 통과", await waitFor(async () => (await text()).includes("검증 통과")));
   await click("적용");

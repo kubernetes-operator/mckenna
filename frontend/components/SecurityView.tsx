@@ -55,6 +55,7 @@ export function SecurityView({ admin = false, toast }: { admin?: boolean; toast?
   const [state, setState] = useState("all");
   const [rows, setRows] = useState<AdvisoryRow[]>([]);
   const [summary, setSummary] = useState<Summary | null>(null);
+  const [matching, setMatching] = useState<number | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [reload, setReload] = useState(0);
@@ -62,8 +63,8 @@ export function SecurityView({ admin = false, toast }: { admin?: boolean; toast?
   const scope = admin ? "admin" : "public";
 
   useEffect(() => {
-    api<{ items: AdvisoryRow[]; summary?: Summary }>(securityQuery(scope, { priority, q, state }))
-      .then((d) => { setRows(d.items); setSummary(d.summary ?? null); setError(null); setSelected(new Set()); })
+    api<{ items: AdvisoryRow[]; summary?: Summary; matching?: number }>(securityQuery(scope, { priority, q, state }))
+      .then((d) => { setRows(d.items); setSummary(d.summary ?? null); setMatching(d.matching ?? null); setError(null); setSelected(new Set()); })
       .catch((e) => setError(errorText(e)));
   }, [scope, priority, q, state, reload]);
 
@@ -108,6 +109,7 @@ export function SecurityView({ admin = false, toast }: { admin?: boolean; toast?
         ) : null}
         <p className="muted">우선순위: P0 = CISA KEV 등재(실제 악용), P1 = Critical, P2 = High, P3 = Medium/Low, 미확인 = 심각도 미기재. CVSS만으로 판단하지 않습니다.
           {admin ? " 공개 화면에는 승인 시점의 내용이 나오며, 이후 제조사가 권고를 수정하면 '변경됨'으로 표시됩니다." : " 고객 환경 영향은 별도 확인이 필요합니다."}</p>
+        {admin && matching !== null && matching > rows.length ? <p className="muted">조건에 맞는 {matching}건 중 {rows.length}건을 표시합니다. 승인 대기·변경 항목이 항상 먼저 나옵니다. 검색이나 우선순위로 좁혀 보세요.</p> : null}
         {error ? <p className="muted">{error}</p> : <SecurityTable rows={rows} admin={admin} selected={selected} toggle={toggle} />}
         {rows.some((r) => r.issuer === "redhat") ? <p className="muted">출처: Red Hat security data © Red Hat, Inc., CC BY 4.0 (access.redhat.com/security/data)</p> : null}
       </div>

@@ -55,6 +55,17 @@ export default function ReportStudio() {
       toast("회사 이미지를 올리고 선택한 블록에 넣었습니다. '초안 저장'을 누르세요.");
     } catch (e) { toast(errorText(e)); } finally { setBusy(false); }
   }
+  async function fitA4() {
+    if (!rep) return;
+    setBusy(true);
+    try {
+      const r = await api<{ pages: number; ok: boolean; limits: Record<string, number | null> }>(`/api/v1/admin/reports/${rep.id}/a4-fit`, { method: "POST" });
+      setWork((m) => m && { ...m, blocks: m.blocks.map((b) => (b.key in r.limits ? { ...b, limit: r.limits[b.key] } : b)) });
+      const cut = Object.entries(r.limits).filter(([, v]) => v !== null).map(([k, v]) => `${work?.blocks.find((b) => b.key === k)?.heading ?? k} ${v}건`);
+      toast(r.ok ? (cut.length ? `A4 한 장에 맞게 표시 개수를 줄였습니다(${cut.join(", ")}). 확인 후 '초안 저장'을 누르세요.` : "줄이지 않아도 A4 한 장에 들어갑니다.")
+        : `표를 모두 줄여도 ${r.pages}쪽입니다. 이미지·문구를 줄이세요.`);
+    } catch (e) { toast(errorText(e)); } finally { setBusy(false); }
+  }
   async function checkA4() {
     if (!rep) return;
     setBusy(true);
@@ -148,6 +159,7 @@ export default function ReportStudio() {
               <a href={`/api/v1/admin/reports/${rep.id}/preview.html`} target="_blank" rel="noopener noreferrer"><button type="button">HTML 미리보기</button></a>{" "}
               <button disabled={busy || !!dirty} title="저장된 최신 수정본을 발행과 같은 방식으로 PDF로 만들어 쪽수를 셉니다" onClick={checkA4}>
                 A4 확인{a4 && a4.revision_no === rep.revision_no && a4.pages !== null ? ` (${a4.pages}쪽)` : ""}</button>{" "}
+              <button disabled={busy || !!dirty} title="표마다 보일 개수를 줄여 A4 한 장에 맞춥니다(저장 전 확인 가능)" onClick={fitA4}>A4에 맞추기</button>{" "}
               <button onClick={() => window.print()}>PDF / 인쇄</button>{" "}
               <button disabled={busy || !!dirty || rep.status !== "draft" || rep.problems.blocking.length > 0} onClick={() => call(`/api/v1/admin/reports/${rep.id}/approve`, "POST", { revision_no: rep.revision_no }, "승인했습니다")}>승인</button>{" "}
               <button className="primary" disabled={busy || rep.status !== "approved"} onClick={() => { if (window.confirm("이 수정본을 공개 발행합니다. 계속할까요?")) call(`/api/v1/admin/reports/${rep.id}/publish`, "POST", { revision_no: rep.revision_no }, "발행했습니다"); }}>발행</button>
@@ -177,6 +189,7 @@ export default function ReportStudio() {
               <input value={work.title} maxLength={120} onChange={(e) => setWork({ ...work, title: e.target.value })} />
               {block?.type === "topic" ? (
                 <>
+                  {block.auto ? <div className="muted" style={{ marginTop: 8 }}><span className="tag">자동 작성</span> 승인된 사실로 만든 문장입니다. 검토 후 고쳐 쓰세요.</div> : null}
                   <label>토픽 제목</label>
                   <input id="tTitle" value={block.title ?? ""} maxLength={200} onChange={(e) => setBlock({ title: e.target.value })} />
                   <label>{work.kind === "weekly" ? "100자평" : "요약"}</label>
@@ -189,14 +202,23 @@ export default function ReportStudio() {
                 <>
                   <label>설명 문단 (선택)</label>
                   <textarea value={block.note ?? ""} maxLength={600} onChange={(e) => setBlock({ note: e.target.value })} />
-                  <label>표에 넣을 항목 (값은 승인된 데이터 그대로 · 수정 불가)</label>
-                  {(block.rows ?? []).map((r, i) => (
-                    <label key={i} style={{ display: "flex", gap: 6, margin: "4px 0" }}>
-                      <input type="checkbox" style={{ width: "auto" }} checked={r.include}
-                        onChange={() => setBlock({ rows: (block.rows ?? []).map((x, j) => (j === i ? { ...x, include: !x.include } : x)) })} />
-                      {r.cells.slice(0, 3).join(" · ")}
-                    </label>
-                  ))}
+                  <label>표시 개수 (넘치는 항목은 "외 N건 생략")</label>
+                  <select aria-label="표시 개수" value={typeof block.limit === "number" ? String(block.limit) : ""}
+                    onChange={(e) => setBlock({ limit: e.target.value === "" ? null : Number(e.target.value) })}>
+                    <option value="">전체 ({(block.rows ?? []).filter((r) => r.include).length}건)</option>
+                    {Array.from({ length: Math.min(30, (block.rows ?? []).length) + 1 }, (_, n) => n).map((n) => <option key={n} value={n}>{n}건</option>)}
+                  </select>
+                  <label>표에 넣을 항목 (위에서부터 표시 · 값은 승인된 데이터 그대로)</label>
+                  {(() => { let shown = 0; return (block.rows ?? []).map((r, i) => {
+                    const cut = r.include && typeof block.limit === "number" && shown++ >= block.limit;
+                    return (
+                      <label key={i} style={{ display: "flex", gap: 6, margin: "4px 0", opacity: cut ? 0.5 : 1 }}>
+                        <input type="checkbox" style={{ width: "auto" }} checked={r.include}
+                          onChange={() => setBlock({ rows: (block.rows ?? []).map((x, j) => (j === i ? { ...x, include: !x.include } : x)) })} />
+                        {r.cells.slice(0, 3).join(" · ")}{cut ? " (생략됨)" : ""}
+                      </label>
+                    );
+                  }); })()}
                   {(block.rows ?? []).length === 0 ? <p className="muted">이 기간에 승인된 항목이 없습니다.</p> : null}
                 </>
               ) : null}

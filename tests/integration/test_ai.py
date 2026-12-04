@@ -26,7 +26,7 @@ def test_mock_suggestion_uses_facts_only_and_is_recorded(c, monkeypatch):
     assert note["apply_to"] == "note" and note["status"] == "ok"
     # suggestion is not applied: the report is unchanged
     rv = c.get(f"/api/v1/admin/reports/{rep['id']}", headers=H["editor"]).json()
-    assert rv["revision_no"] == 1 and rv["manifest"]["blocks"][0]["summary"] == ""
+    assert rv["revision_no"] == 1 and rv["manifest"]["blocks"][0]["summary"] == rep["manifest"]["blocks"][0]["summary"]
     st = c.get("/api/v1/admin/ai/status", headers=H["editor"]).json()
     assert st["provider"] == "mock" and len(st["recent"]) == 2
     assert c.post(f"/api/v1/admin/reports/{rep['id']}/ai-suggest", headers=H["editor"],

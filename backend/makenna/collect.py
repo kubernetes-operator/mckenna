@@ -36,7 +36,7 @@ def weekly_draft(session: Session, today: date) -> str:
     key = f"weekly-{iso.year}-w{iso.week:02d}"
     if session.scalar(select(Report).where(Report.issue_key == key)) is not None:
         return "exists"
-    rep = rs.create(session, "weekly", actor="scheduler", today=today)
+    rep = rs.create(session, "weekly", actor="scheduler", today=today, chrome=rs.chromium())
     notify.add(session, kind="weekly_draft", level="info", title=f"{key} 주간 초안이 만들어졌습니다 — 토픽·100자평 작성 후 승인·발행",
                link="/admin/report-studio", dedupe_key=f"weekly:{key}")
     return rep.issue_key

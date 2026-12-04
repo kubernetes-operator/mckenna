@@ -10,7 +10,7 @@ export const IMAGE_SIZES: Record<BlockImage["size"], { label: string; maxW: numb
 export interface Block {
   key: string; type: "topic" | "table" | "text" | "foot"; heading?: string;
   title?: string; summary?: string; badge?: string; text?: string; note?: string; columns?: string[]; rows?: Row[];
-  link_label?: string; image?: BlockImage;
+  link_label?: string; image?: BlockImage; limit?: number | null; auto?: boolean;
 }
 export interface Manifest { kind: "weekly" | "security"; issue_label: string; title: string; period?: [string, string]; generated_at?: string; blocks: Block[] }
 export interface Revision { revision_no: number; status: string; author: string; note: string | null; created_at: string | null; approved_by: string | null }
@@ -32,10 +32,17 @@ export function editsFrom(m: Manifest): Record<string, unknown> {
       const e: Record<string, unknown> = { key: b.key, image: b.image ? { sha256: b.image.sha256, size: b.image.size, caption: b.image.caption ?? "" } : null };
       if (b.type === "topic") { e.title = b.title ?? ""; e.summary = b.summary ?? ""; }
       if (b.type === "text") e.text = b.text ?? "";
-      if (b.type === "table") { e.note = b.note ?? ""; e.include = (b.rows ?? []).map((r) => r.include); }
+      if (b.type === "table") { e.note = b.note ?? ""; e.include = (b.rows ?? []).map((r) => r.include); e.limit = typeof b.limit === "number" ? b.limit : null; }
       return e;
     }),
   };
+}
+
+/** Rows printed for a table block (included rows, cut at the 표시 개수) and how many were left out. */
+export function visibleRows(b: Block): { rows: Row[]; hidden: number } {
+  const inc = (b.rows ?? []).filter((r) => r.include);
+  if (typeof b.limit === "number" && b.limit >= 0 && b.limit < inc.length) return { rows: inc.slice(0, b.limit), hidden: inc.length - b.limit };
+  return { rows: inc, hidden: 0 };
 }
 
 export function moveBlock(m: Manifest, key: string, dir: -1 | 1): Manifest {
